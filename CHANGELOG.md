@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 ### Added
+- Formulario de comprador: ahora pide los 4 linderos (frente, lado derecho, fondo, lado izquierdo) y una diagonal opcional. Sin diagonal el área es aproximada (4 lados); con diagonal es exacta.
 - `calcularAreaPorLadosYDiagonal`: área de cualquier lote de 4 lados con cinta métrica (4 linderos + 1 diagonal, fórmula de Herón).
 - `calcularAreaAproximadaPorLados`: área aproximada con solo los 4 linderos (Brahmagupta), para cuando no se mide la diagonal.
 - `calcularAreaPorCoordenadas`: área de un lote de cualquier forma a partir de las esquinas del plano (fórmula de Gauss).

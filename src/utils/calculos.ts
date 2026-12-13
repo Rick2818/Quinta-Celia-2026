@@ -113,6 +113,51 @@ export function calcularAreaAproximadaPorLados(
 }
 
 /**
+ * Medidas de un lote irregular a partir de sus 4 linderos y, si se tiene, una diagonal interior.
+ * Con diagonal el área es exacta; sin ella es la aproximación de 4 lados (Brahmagupta).
+ * y1 se usa como lado derecho para seguir siendo compatible con los datos guardados.
+ */
+export function calcularMedidasPorLados(
+  frente: number,
+  ladoDerecho: number,
+  fondo: number,
+  ladoIzquierdo: number,
+  diagonal?: number
+): MedidasTerreno {
+  const limpiar = (v: number, porDefecto: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(10000, n) : porDefecto;
+  };
+  const x1 = limpiar(frente, 20);
+  const y1 = limpiar(ladoDerecho, 30);
+  const x2 = limpiar(fondo, x1);
+  const izq = limpiar(ladoIzquierdo, y1);
+  const diag = Number(diagonal) > 0 ? Number(diagonal) : 0;
+
+  const conDiagonal = diag > 0 ? calcularAreaPorLadosYDiagonal(x1, y1, x2, izq, diag) : null;
+  const resultado = conDiagonal || calcularAreaAproximadaPorLados(x1, y1, x2, izq);
+  if (!resultado) {
+    // Lados que no cierran: se usa el cálculo de trapecio de siempre
+    return { ...calcularMedidasTerreno(x1, x2, y1), ladoIzquierdo: izq, diagonal: diag || undefined, metodoArea: 'trapecio' };
+  }
+
+  const ladosIguales = Math.abs(x1 - x2) <= 0.05 && Math.abs(y1 - izq) <= 0.05;
+  return {
+    x1,
+    x2,
+    y1,
+    ladoIzquierdo: izq,
+    diagonal: diag || undefined,
+    metodoArea: conDiagonal ? 'diagonal' : 'cuatroLados',
+    areaM2: resultado.areaM2,
+    perimetro: resultado.perimetro,
+    varasCuadradas: resultado.varasCuadradas,
+    tipoPoligono: ladosIguales ? 'regular' : Math.abs(y1 - izq) <= 0.05 ? 'trapezoidal' : 'irregular',
+    anguloInclinacion: 2.5,
+  };
+}
+
+/**
  * Área de un lote de cualquier forma a partir de las coordenadas de sus esquinas (fórmula de Gauss / "cordones de zapato").
  * Los puntos van en orden alrededor del lote, en metros (por ejemplo, los del plano del topógrafo).
  */

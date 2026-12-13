@@ -2,6 +2,9 @@ export interface MedidasTerreno {
   x1: number; // Frente principal en metros
   x2: number; // Fondo / lindero posterior en metros
   y1: number; // Profundidad / lateral en metros
+  ladoIzquierdo?: number; // Lindero izquierdo en metros (si falta, se toma igual a y1)
+  diagonal?: number; // Diagonal interior opcional, de la esquina frente-izquierda a la fondo-derecha
+  metodoArea?: 'trapecio' | 'cuatroLados' | 'diagonal'; // Cómo se calculó el área
   areaM2: number;
   perimetro: number;
   varasCuadradas: number;

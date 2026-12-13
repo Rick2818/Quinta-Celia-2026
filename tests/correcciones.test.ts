@@ -16,6 +16,7 @@ import {
   calcularAreaPorLadosYDiagonal,
   calcularAreaPorCoordenadas,
   calcularAreaAproximadaPorLados,
+  calcularMedidasPorLados,
 } from '../src/utils/calculos';
 import { numeroDe, sesionPorVencer, medidasDesdeFila } from '../src/services/supabaseService';
 import type { ClienteComprador } from '../src/types';
@@ -180,6 +181,19 @@ prueba('solo 4 lados (sin diagonal) se acerca a menos de 0.1 % en lote irregular
   if (Math.abs(aprox - 777.5) / 777.5 > 0.001) throw new Error(`aprox ${aprox}`);
   igual(calcularAreaAproximadaPorLados(20, 25, 20, 25)?.areaM2, 500);
   igual(calcularAreaAproximadaPorLados(1, 1, 1, 10), null);
+});
+prueba('formulario de 4 linderos: aproximado sin diagonal, exacto con diagonal', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 26, y: 31 }, { x: -3, y: 30 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  const sin = calcularMedidasPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0));
+  igual([sin.metodoArea, sin.tipoPoligono, sin.areaM2], ['cuatroLados', 'irregular', 777.89]);
+  const con = calcularMedidasPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0), d(0, 2));
+  igual([con.metodoArea, con.areaM2], ['diagonal', 777.5]);
+  const rect = calcularMedidasPorLados(20, 25, 20, 25);
+  igual([rect.areaM2, rect.tipoPoligono, rect.perimetro], [500, 'regular', 90]);
+});
+prueba('diagonal que no cuadra cae a la aproximación de 4 lados', () => {
+  igual(calcularMedidasPorLados(20, 25, 20, 25, 80).metodoArea, 'cuatroLados');
 });
 prueba('medidas que no cierran un triángulo se rechazan', () => {
   igual(calcularAreaPorLadosYDiagonal(10, 10, 10, 10, 25), null);
