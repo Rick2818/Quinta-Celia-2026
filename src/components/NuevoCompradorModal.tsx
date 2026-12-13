@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ClienteComprador, MedidasTerreno } from '../types';
 import { 
-  calcularMedidasTerreno, 
+  calcularMedidasPorLados, 
   calcularCuotaMensual, 
   generarTablaAmortizacion, 
   formatMoneda, generarId } from '../utils/calculos';
@@ -49,6 +49,8 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
   const [x1, setX1] = useState<number>(clienteEditar?.medidas?.x1 || datosIniciales?.medidas?.x1 || 20);
   const [x2, setX2] = useState<number>(clienteEditar?.medidas?.x2 || datosIniciales?.medidas?.x2 || 20);
   const [y1, setY1] = useState<number>(clienteEditar?.medidas?.y1 || datosIniciales?.medidas?.y1 || 30);
+  const [ladoIzq, setLadoIzq] = useState<number>(clienteEditar?.medidas?.ladoIzquierdo || datosIniciales?.medidas?.ladoIzquierdo || clienteEditar?.medidas?.y1 || datosIniciales?.medidas?.y1 || 30);
+  const [diagonal, setDiagonal] = useState<number>(clienteEditar?.medidas?.diagonal || datosIniciales?.medidas?.diagonal || 0);
 
   // Financiamiento
   const [precioTotal, setPrecioTotal] = useState<number>(clienteEditar?.precioTotal || datosIniciales?.precioTotal || 25000);
@@ -58,7 +60,7 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
   const [fechaInicio, setFechaInicio] = useState<string>(clienteEditar?.fechaInicio || new Date().toISOString().split('T')[0]);
 
   // Cálculos dinámicos
-  const medidasCalculadas = calcularMedidasTerreno(x1, x2, y1);
+  const medidasCalculadas = calcularMedidasPorLados(x1, y1, x2, ladoIzq, diagonal);
   const montoFinanciado = Math.max(0, precioTotal - enganche);
   const cuotaMensual = calcularCuotaMensual(montoFinanciado, tasaInteresAnual, plazoMeses);
   const enganchePorcentaje = precioTotal > 0 ? Math.round((enganche / precioTotal) * 100) : 20;
@@ -85,6 +87,8 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
     setX1(clienteEditar?.medidas?.x1 || datosIniciales?.medidas?.x1 || 20);
     setX2(clienteEditar?.medidas?.x2 || datosIniciales?.medidas?.x2 || 20);
     setY1(clienteEditar?.medidas?.y1 || datosIniciales?.medidas?.y1 || 30);
+    setLadoIzq(clienteEditar?.medidas?.ladoIzquierdo || datosIniciales?.medidas?.ladoIzquierdo || clienteEditar?.medidas?.y1 || datosIniciales?.medidas?.y1 || 30);
+    setDiagonal(clienteEditar?.medidas?.diagonal || datosIniciales?.medidas?.diagonal || 0);
     setPrecioTotal(clienteEditar?.precioTotal || datosIniciales?.precioTotal || 25000);
     setEnganche(clienteEditar?.enganche || datosIniciales?.enganche || 5000);
     setPlazoMeses(clienteEditar?.plazoMeses || datosIniciales?.plazoMeses || 120);
@@ -155,7 +159,7 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
       medidas: medidasCalculadas,
       topografoValidado: true,
       topografoNombre: 'Ing. Celso R. Valdivia (Topógrafo Senior 24 años exp.)',
-      topografoDictamen: `Medidas definitivas certificadas por el Ing. Celso R. Valdivia: Frente (x1)=${x1}m, Fondo (x2)=${x2}m, Profundidad (y1)=${y1}m. Superficie total: ${medidasCalculadas.areaM2} m² (${medidasCalculadas.varasCuadradas} v²). Mojones replanteados y conformes con el ordenamiento parcelario Finca Celia.`,
+      topografoDictamen: `Medidas definitivas certificadas por el Ing. Celso R. Valdivia: Frente=${x1}m, Lado derecho=${y1}m, Fondo=${x2}m, Lado izquierdo=${medidasCalculadas.ladoIzquierdo}m${medidasCalculadas.diagonal ? `, Diagonal=${medidasCalculadas.diagonal}m` : ''}. Superficie total: ${medidasCalculadas.areaM2} m² (${medidasCalculadas.varasCuadradas} v²). Mojones replanteados y conformes con el ordenamiento parcelario Finca Celia.`,
       topografoFecha: new Date().toISOString().split('T')[0],
       precioM2: Math.round(precioTotal / (medidasCalculadas.areaM2 || 1)),
       precioTotal,
@@ -326,7 +330,7 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                <span>2. Medidas Topográficas Oficiales (x1, x2, y1)</span>
+                <span>2. Medidas del Lote (4 linderos)</span>
               </h4>
               <button
                 type="button"
@@ -363,49 +367,87 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
               </div>
             </div>
 
-            {/* Tres Cotas */}
-            <div className="grid grid-cols-3 gap-2.5 bg-slate-800/40 p-3 rounded-2xl border border-slate-700/60">
+            {/* Cuatro linderos + diagonal opcional */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-800/40 p-3 rounded-2xl border border-slate-700/60">
               <div>
                 <label className="block text-[11px] text-slate-300 font-semibold mb-1">
-                  Frente (x1) m:
+                  Frente m:
                 </label>
                 <input
                   type="number"
                   step="0.1"
+                  min="0"
                   value={x1}
                   onChange={(e) => setX1(parseFloat(e.target.value) || 1)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-400 font-mono font-bold"
                 />
               </div>
-
               <div>
                 <label className="block text-[11px] text-slate-300 font-semibold mb-1">
-                  Fondo (x2) m:
+                  Lado derecho m:
                 </label>
                 <input
                   type="number"
                   step="0.1"
-                  value={x2}
-                  onChange={(e) => setX2(parseFloat(e.target.value) || 1)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-400 font-mono font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-300 font-semibold mb-1">
-                  Lateral (y1) m:
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
+                  min="0"
                   value={y1}
                   onChange={(e) => setY1(parseFloat(e.target.value) || 1)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sky-400 font-mono font-bold"
                 />
               </div>
+              <div>
+                <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                  Fondo m:
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={x2}
+                  onChange={(e) => setX2(parseFloat(e.target.value) || 1)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-400 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                  Lado izquierdo m:
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={ladoIzq}
+                  onChange={(e) => setLadoIzq(parseFloat(e.target.value) || 1)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sky-400 font-mono font-bold"
+                />
+              </div>
 
-              <div className="col-span-3 text-center pt-1 text-[11px] text-slate-300">
+              <div className="col-span-2 sm:col-span-4">
+                <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                  Diagonal m (opcional, de la esquina frente-izquierda a la fondo-derecha, por dentro del lote):
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={diagonal || ''}
+                  placeholder="Vacío = área aproximada"
+                  onChange={(e) => setDiagonal(parseFloat(e.target.value) || 0)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-emerald-400 font-mono font-bold"
+                />
+              </div>
+
+              <div className="col-span-2 sm:col-span-4 text-center pt-1 text-[11px] text-slate-300">
                 Área Resultante: <strong className="text-emerald-400 font-mono">{medidasCalculadas.areaM2.toLocaleString()} m²</strong> ({medidasCalculadas.varasCuadradas.toLocaleString()} v²)
+                <span className="block text-slate-400 mt-0.5">
+                  {medidasCalculadas.metodoArea === 'diagonal'
+                    ? 'Exacta: 4 linderos + diagonal.'
+                    : medidasCalculadas.metodoArea === 'cuatroLados'
+                      ? (diagonal > 0
+                          ? 'La diagonal no cuadra con los lados; revísala. Se muestra el área aproximada con 4 linderos.'
+                          : 'Aproximada con 4 linderos (normalmente a menos de 1 %). Agrega la diagonal para que sea exacta.')
+                      : 'Los lados no cierran un lote; revisa las medidas.'}
+                </span>
               </div>
             </div>
           </div>

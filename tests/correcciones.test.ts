@@ -12,8 +12,13 @@ import {
   actualizarMoraAmortizacion,
   aplicarAbonoCapital,
   sumarMesesISO,
+  calcularMedidasTerreno,
+  calcularAreaPorLadosYDiagonal,
+  calcularAreaPorCoordenadas,
+  calcularAreaAproximadaPorLados,
+  calcularMedidasPorLados,
 } from '../src/utils/calculos';
-import { numeroDe, sesionPorVencer } from '../src/services/supabaseService';
+import { numeroDe, sesionPorVencer, medidasDesdeFila } from '../src/services/supabaseService';
 import type { ClienteComprador } from '../src/types';
 
 let fallidas = 0;
@@ -139,6 +144,67 @@ prueba('.gitignore excluye credenciales y respaldos con datos personales', () =>
   for (const p of ['credentials.json', 'token.json', 'data/', 'respaldos/']) {
     if (!gi.includes(p)) throw new Error(`falta ${p}`);
   }
+});
+
+console.log('Área de terrenos');
+prueba('rectángulo 20 x 25 = 500 m² = 715.41 v²', () => {
+  const m = calcularMedidasTerreno(20, 20, 25);
+  igual([m.areaM2, m.varasCuadradas, m.perimetro], [500, 715.41, 90]);
+});
+prueba('trapecio 22/26 con fondo 32 = 768 m²', () => {
+  igual(calcularMedidasTerreno(22, 26, 32).areaM2, 768);
+});
+prueba('4 lados + diagonal da lo mismo que el rectángulo', () => {
+  const r = calcularAreaPorLadosYDiagonal(20, 25, 20, 25, Math.hypot(20, 25));
+  igual(r && [r.areaM2, r.perimetro], [500, 90]);
+});
+prueba('4 lados + diagonal en lote irregular coincide con coordenadas', () => {
+  // Esquinas A(0,0) B(22,0) C(26,31) D(-3,30): ningún lado es paralelo
+  const pts = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 26, y: 31 }, { x: -3, y: 30 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  const porLados = calcularAreaPorLadosYDiagonal(d(0, 1), d(1, 2), d(2, 3), d(3, 0), d(0, 2));
+  const porCoord = calcularAreaPorCoordenadas(pts);
+  igual(porCoord?.areaM2, 777.5);
+  igual(porLados?.areaM2, porCoord?.areaM2);
+});
+prueba('lote cóncavo: con la diagonal interior coincide con coordenadas', () => {
+  // A(0,0) B(1,1) C(4,0) D(0,4): la diagonal A→C pasa por fuera; la interior es B→D
+  const pts = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 4, y: 0 }, { x: 0, y: 4 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  igual(calcularAreaPorCoordenadas(pts)?.areaM2, 6);
+  igual(calcularAreaPorLadosYDiagonal(d(1, 2), d(2, 3), d(3, 0), d(0, 1), d(1, 3))?.areaM2, 6);
+});
+prueba('solo 4 lados (sin diagonal) se acerca a menos de 0.1 % en lote irregular', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 26, y: 31 }, { x: -3, y: 30 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  const aprox = calcularAreaAproximadaPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0))!.areaM2;
+  if (Math.abs(aprox - 777.5) / 777.5 > 0.001) throw new Error(`aprox ${aprox}`);
+  igual(calcularAreaAproximadaPorLados(20, 25, 20, 25)?.areaM2, 500);
+  igual(calcularAreaAproximadaPorLados(1, 1, 1, 10), null);
+});
+prueba('formulario de 4 linderos: aproximado sin diagonal, exacto con diagonal', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 26, y: 31 }, { x: -3, y: 30 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  const sin = calcularMedidasPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0));
+  igual([sin.metodoArea, sin.tipoPoligono, sin.areaM2], ['cuatroLados', 'irregular', 777.89]);
+  const con = calcularMedidasPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0), d(0, 2));
+  igual([con.metodoArea, con.areaM2], ['diagonal', 777.5]);
+  const rect = calcularMedidasPorLados(20, 25, 20, 25);
+  igual([rect.areaM2, rect.tipoPoligono, rect.perimetro], [500, 'regular', 90]);
+});
+prueba('diagonal que no cuadra cae a la aproximación de 4 lados', () => {
+  igual(calcularMedidasPorLados(20, 25, 20, 25, 80).metodoArea, 'cuatroLados');
+});
+prueba('medidas que no cierran un triángulo se rechazan', () => {
+  igual(calcularAreaPorLadosYDiagonal(10, 10, 10, 10, 25), null);
+});
+prueba('al leer de Supabase el perímetro ya no sale fijo en 90 m', () => {
+  const m = medidasDesdeFila({ medida_x1: 22, medida_x2: 26, medida_y1: 32, area_m2: 768 });
+  igual([m.areaM2, m.varasCuadradas, m.tipoPoligono], [768, 1098.88, 'trapezoidal']);
+  if (m.perimetro === 90) throw new Error('perímetro fijo');
+});
+prueba('área 0 guardada en Supabase se recalcula con las medidas', () => {
+  igual(medidasDesdeFila({ medida_x1: 20, medida_x2: 20, medida_y1: 25, area_m2: 0 }).areaM2, 500);
 });
 
 console.log(`\n${total - fallidas}/${total} pruebas de correcciones aprobadas`);
