@@ -13,7 +13,7 @@ La plataforma vive en la nube y es accesible desde cualquier celular o computado
 👉 **[https://rick2818.github.io/Quinta-Celia-2026/](https://rick2818.github.io/Quinta-Celia-2026/)**
 
 > **Garantía de Continuidad Familiar:**  
-> Todos los clientes, pagos, recibos, citas agendadas e inventario se almacenan en la base de datos central en la nube (**Supabase PostgreSQL**). Si Ricardo no está presente, su esposa puede ingresar desde su celular o navegador para consultar estados de cuenta, recibos y saldo pendiente de cualquier comprador.
+> Todos los clientes, pagos, recibos, citas agendadas e inventario se almacenan en la base de datos central en la nube (**Supabase PostgreSQL**). Si Ricardo no está presente, su esposa puede ingresar desde su celular o navegador para consultar estados de cuenta, recibos y saldo pendiente de cualquier comprador. Cada persona necesita **su propio usuario** de Supabase y estar en la lista de administradores (`app_admins`).
 
 ---
 
@@ -127,7 +127,9 @@ Base de datos PostgreSQL en la nube con Row Level Security (RLS) verificado:
 5. `mensajes_whatsapp`: Historial de conversaciones e intenciones procesadas por Gemini Flash 2.5.
 6. `visitas_terreno`: Agenda de visitas presenciales y reuniones por Google Meet.
 
-Para proteger datos reales de cartera, ejecutar `scripts/harden_supabase_rls.sql` en el SQL Editor de Supabase. Esa migracion elimina acceso de `anon` a `clientes_quinta_celia` y `pagos_quinta_celia`, y deja lectura/escritura solo para el rol `authenticated`.
+Para proteger datos reales de cartera, ejecutar **`scripts/harden_supabase_rls_v2.sql`** en el SQL Editor de Supabase (las instrucciones están al inicio del archivo). Deja las 6 tablas con RLS, sin acceso para `anon` (la clave pública) y con lectura/escritura **solo para los usuarios de `app_admins`**. La versión anterior (`harden_supabase_rls.sql`) quedó obsoleta: permitía a cualquier usuario autenticado.
+
+**Inicio de sesión:** en *Configuración de Supabase* se ingresa la URL, la clave pública (`sb_publishable_...`) y luego **correo y contraseña** del usuario. La contraseña no se guarda; la sesión se renueva sola. Sin sesión, la app trabaja solo con los datos de este dispositivo.
 
 ---
 
@@ -161,6 +163,9 @@ npm run dev
 
 # 3. Compilar para producción
 npm run build
+
+# El servidor local escucha solo en esta computadora (127.0.0.1).
+# Para abrirlo desde el celular en la misma red Wi-Fi: set HOST=0.0.0.0 (Windows) antes de npm run dev
 ```
 
 ---
@@ -172,7 +177,10 @@ npm run build
 | `Actualizar-Celular.bat` | Compila y despliega en 1 solo clic a GitHub Pages para reflejar cambios en celulares. |
 | `Abrir-Terrenos-Ricardo.bat` | Lanza la aplicación localmente en el navegador predeterminado de Windows. |
 | `npm run dev` | Inicia Vite y el servidor Express con recarga en caliente (`tsx server.ts`). |
-| `npm run build` | Compila frontend, backend y genera el archivo único autónomo `Terrenos Ricardo.html`. |
+| `npm run build` | Compila frontend (`dist/`), el archivo único autónomo `Terrenos Ricardo.html` y el servidor local (`dist-server/`, nunca se publica). |
+| `npm test` | Batería de pruebas + pruebas de regresión de la auditoría (`tests/`). Falla si alguna prueba falla. |
+| `npm run site` | Prepara `_site/` con la lista de archivos permitidos que se publican en GitHub Pages. |
+| `npm run audit` | Auditoría de vulnerabilidades de dependencias (falla con nivel alto o crítico). |
 | `npm run deploy:celular` | Comando de npm para compilar y sincronizar con la nube. |
 
 ---
