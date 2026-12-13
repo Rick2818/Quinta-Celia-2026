@@ -308,10 +308,10 @@ export default function App() {
       {/* Main Navigation Bar */}
       <nav className="no-print sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2 min-h-16">
             
             {/* Brand Logo & Tabs */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <QuintaCeliaLogo size="sm" variant="light" className="mr-1 hidden sm:inline-flex select-none" />
 
               <button
@@ -378,7 +378,7 @@ export default function App() {
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer active:scale-95 border ${
                   supabaseConfig.conectado && supabaseConfig.accessToken
                     ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border-sky-500/40'
-                    : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
+                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300'
                 }`}
                 title="Conectar con Supabase e iniciar sesión para ver los clientes guardados en la nube"
               >
