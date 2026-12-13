@@ -66,6 +66,9 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
         expiraEn: res.config.expiraEn,
         emailUsuario: res.config.emailUsuario,
       });
+      // Aplicar la sesión de inmediato: App vuelve a bajar los clientes sin pulsar "Guardar" ni recargar
+      onGuardarConfig(res.config);
+      onClose();
     }
   };
 

@@ -223,7 +223,7 @@ export default function App() {
         }
       }).catch(err => console.log('Supabase sync notice:', err));
     }
-  }, [supabaseConfig.conectado]);
+  }, [supabaseConfig.conectado, supabaseConfig.url, supabaseConfig.accessToken]);
 
   // Total de pagos registrados en todo el sistema para correlativo de recibos
   const totalPagosHistoricos = clientes.reduce((acc, c) => acc + (c.pagos?.length || 0), 0);
@@ -372,6 +372,19 @@ export default function App() {
 
             {/* Right Tools (Mobile QR & Settings) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                id="btn-nav-supabase"
+                onClick={() => setIsSupabaseOpen(true)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer active:scale-95 border ${
+                  supabaseConfig.conectado && supabaseConfig.accessToken
+                    ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border-sky-500/40'
+                    : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
+                }`}
+                title="Conectar con Supabase e iniciar sesión para ver los clientes guardados en la nube"
+              >
+                <span>☁️</span>
+                <span>{supabaseConfig.conectado && supabaseConfig.accessToken ? 'Nube conectada' : 'Iniciar sesión'}</span>
+              </button>
               <button
                 id="btn-nav-acceso-movil"
                 onClick={() => setIsAccesoMovilOpen(true)}

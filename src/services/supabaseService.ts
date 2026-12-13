@@ -5,9 +5,15 @@ const STORAGE_KEY_SETTINGS = 'quinta_celia_supabase_config_v1';
 const STORAGE_KEY_CLIENTES = 'quinta_celia_clientes_v1';
 const STORAGE_KEY_PAGOS = 'quinta_celia_pagos_v1';
 
+// Proyecto de Quinta Celia. La URL y la clave anon son públicas por diseño (van en el navegador):
+// los datos los protege RLS v2 (solo usuarios en public.app_admins, con sesión iniciada).
+export const SUPABASE_URL_PROYECTO = 'https://bvblossugxhxttmkfpnf.supabase.co';
+export const SUPABASE_ANON_KEY_PROYECTO =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ2Ymxvc3N1Z3hoeHR0bWtmcG5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5MDIwNjUsImV4cCI6MjEwNDQ3ODA2NX0.8yIvZsa8f-lrBa-Fqzj8Cmy_pu1i86HUsXYYfkPYMaY';
+
 export const defaultSupabaseSettings: SupabaseSettings = {
-  url: '',
-  anonKey: '',
+  url: SUPABASE_URL_PROYECTO,
+  anonKey: SUPABASE_ANON_KEY_PROYECTO,
   accessToken: '',
   tableNameClientes: 'clientes_quinta_celia',
   tableNamePagos: 'pagos_quinta_celia',
