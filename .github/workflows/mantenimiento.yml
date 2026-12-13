@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  revisar:
+  web:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,6 +28,11 @@ jobs:
           echo "::error::La web $URL_SITIO no responde (último código: $codigo)"
           exit 1
 
+  # Job aparte: si la web falla, el ping a Supabase se ejecuta igual.
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
       - name: Mantener Supabase activo (llamar a public.ping)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
