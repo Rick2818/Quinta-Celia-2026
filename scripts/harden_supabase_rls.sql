@@ -1,4 +1,5 @@
 -- ================================================================
+-- OBSOLETO: usar scripts/harden_supabase_rls_v2.sql (solo administradores y todas las tablas).
 -- QUINTA CELIA - ENDURECIMIENTO RLS PARA CLIENTES Y PAGOS REALES
 -- Ejecutar en Supabase SQL Editor con rol owner/admin.
 -- ================================================================

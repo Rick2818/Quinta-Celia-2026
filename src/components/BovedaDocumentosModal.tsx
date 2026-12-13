@@ -1,3 +1,4 @@
+import { generarId } from '../utils/calculos';
 import React, { useState } from 'react';
 import { DocumentoExpediente, ClienteComprador } from '../types';
 import { optimizarArchivoDocumento } from '../utils/fileCompressor';
@@ -41,7 +42,7 @@ export const BovedaDocumentosModal: React.FC<BovedaDocumentosModalProps> = ({
       const optimizado = await optimizarArchivoDocumento(file);
 
       const nuevoDoc: DocumentoExpediente = {
-        id: `doc-${Date.now()}`,
+        id: generarId('doc'),
         tipo: tipo === 'copiaDui' ? 'copia_dui' : tipo === 'promesaVenta' ? 'promesa_venta' : 'escritura_compraventa',
         nombreArchivo: optimizado.nombreArchivo,
         tamanoBytes: optimizado.tamanoBytes,

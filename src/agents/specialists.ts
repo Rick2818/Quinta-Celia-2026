@@ -5,6 +5,8 @@
 // - Agente WhatsApp 24/7 (Gemini Flash 2.5)
 
 import { GoogleGenAI } from '@google/genai';
+import { obtenerSupabaseConfig, supabaseFetch } from '../services/supabaseService';
+import { generarId } from '../utils/calculos';
 import { 
   TopografoResponseSchema, 
   FinancieroResponseSchema, 
@@ -15,19 +17,13 @@ import {
   DictamenNivel2Financiero 
 } from '../types';
 
-// Helper para instanciar cliente Gemini compatible con Node.js y Navegador Móvil
+// Helper para instanciar el cliente Gemini.
+// Seguridad (OWASP LLM02/LLM10): la clave SOLO existe en el servidor (variable de entorno
+// GEMINI_API_KEY). En el navegador no hay clave y se usa el motor local determinista.
 function getGenAIClient(apiKey?: string): GoogleGenAI | null {
   let key = apiKey;
-  if (!key && typeof process !== 'undefined' && process.env) {
+  if (!key && typeof window === 'undefined' && typeof process !== 'undefined' && process.env) {
     key = process.env.GEMINI_API_KEY;
-  }
-  if (!key && typeof window !== 'undefined') {
-    const metaEnv = typeof (globalThis as any).process !== 'undefined' && (globalThis as any).process.env 
-      ? (globalThis as any).process.env 
-      : {};
-    key = (window as any).__GEMINI_API_KEY__ || 
-          localStorage.getItem('quinta_celia_gemini_api_key') || 
-          metaEnv.VITE_GEMINI_API_KEY;
   }
   if (!key) return null;
   return new GoogleGenAI({
@@ -270,24 +266,14 @@ async function registrarVisitaEnSupabase(visita: {
   notas?: string;
 }) {
   try {
-    const rawConfig = typeof localStorage !== 'undefined'
-      ? localStorage.getItem('quinta_celia_supabase_config_v1')
-      : null;
-    const parsedConfig = rawConfig ? JSON.parse(rawConfig) : null;
-    const SUPABASE_URL = parsedConfig?.url;
-    const ANON_KEY = parsedConfig?.anonKey;
-    const ACCESS_TOKEN = parsedConfig?.accessToken || ANON_KEY;
-    if (!SUPABASE_URL || !ANON_KEY) return;
+    if (typeof localStorage === 'undefined') return;
+    const config = obtenerSupabaseConfig();
+    if (!config.url || !config.anonKey) return;
 
-    await fetch(`${SUPABASE_URL}/rest/v1/visitas_terreno`, {
+    await supabaseFetch(config, `${config.url.trim().replace(/\/+$/, '')}/rest/v1/visitas_terreno`, {
       method: 'POST',
-      headers: {
-        'apikey': ANON_KEY,
-        'Authorization': `Bearer ${ACCESS_TOKEN}`,
-        'Content-Type': 'application/json'
-      },
       body: JSON.stringify([{
-        id: `visita-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        id: generarId('visita'),
         nombre_visitante: visita.nombre,
         telefono: visita.telefono,
         fecha_hora_visita: visita.fechaHora,

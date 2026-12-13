@@ -116,6 +116,11 @@ export interface SupabaseSettings {
   url: string;
   anonKey: string;
   accessToken?: string;
+  /** Token de renovación de Supabase Auth (la contraseña nunca se guarda). */
+  refreshToken?: string;
+  /** Vencimiento del token de acceso, en segundos Unix. */
+  expiraEn?: number;
+  emailUsuario?: string;
   tableNameClientes: string;
   tableNamePagos: string;
   conectado: boolean;

@@ -354,8 +354,9 @@ console.log('================================================================');
 console.log('             REPORTE FINAL DE AUDITORÍA Y TESTING              ');
 console.log('================================================================');
 console.log(`✓ Total de Pruebas Ejecutadas:  ${results.length}`);
-console.log(`✓ Pruebas Aprobadas:            ${passedCount} (100%)`);
-console.log(`✗ Pruebas Fallidas:             ${failedCount} (0%)`);
+const pct = (n: number) => `${Math.round((n / Math.max(1, results.length)) * 100)}%`;
+console.log(`✓ Pruebas Aprobadas:            ${passedCount} (${pct(passedCount)})`);
+console.log(`✗ Pruebas Fallidas:             ${failedCount} (${pct(failedCount)})`);
 console.log(`⏱️ Tiempo de Ejecución:         ${totalTimeMs} ms`);
 console.log('================================================================\n');
 
@@ -364,7 +365,11 @@ const suites = Array.from(new Set(results.map(r => r.suite)));
 suites.forEach(suiteName => {
   const suiteResults = results.filter(r => r.suite === suiteName);
   const suitePassed = suiteResults.filter(r => r.passed).length;
-  console.log(`  • ${suiteName.padEnd(30, ' ')}: ${suitePassed}/${suiteResults.length} aprobadas (100%)`);
+  console.log(`  • ${suiteName.padEnd(30, ' ')}: ${suitePassed}/${suiteResults.length} aprobadas`);
 });
 
-console.log('\n🌟 CERTIFICACIÓN: Todos los módulos operan con 100% de precisión y resiliencia.');
+if (failedCount > 0) {
+  results.filter(r => !r.passed).slice(0, 20).forEach(r => console.log(`  ✗ [${r.suite}] ${r.name}: ${r.error}`));
+  process.exit(1);
+}
+console.log('\n✓ Todas las pruebas de esta batería pasaron.');

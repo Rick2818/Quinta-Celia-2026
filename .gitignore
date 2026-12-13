@@ -6,3 +6,21 @@ coverage/
 *.log
 .env*
 !.env.example
+dist-server/
+
+# Credenciales de Google/MCP: nunca al repositorio
+credentials.json
+token.json
+*.pem
+
+# Datos personales, respaldos y exportaciones: viven en la base de datos, nunca en Git
+data/
+respaldos/
+backups/
+exportaciones/
+*.backup.json
+respaldo-*.json
+cartera-*.csv
+quinta_celia_backup_*.json
+cartera_clientes_*.csv
+_site/

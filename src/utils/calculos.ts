@@ -71,6 +71,45 @@ export function calcularCuotaMensual(monto: number, tasaAnual: number, plazoMese
   return isFinite(cuota) ? Math.round(cuota * 100) / 100 : 0;
 }
 
+/** Id único para pagos, documentos y clientes (evita choques en el mismo milisegundo). */
+export function generarId(prefijo: string): string {
+  const c: any = (globalThis as any).crypto;
+  const unico = c && typeof c.randomUUID === 'function'
+    ? c.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefijo}-${unico}`;
+}
+
+/**
+ * Suma meses a una fecha 'YYYY-MM-DD' sin desbordar al mes siguiente
+ * (31 de enero + 1 mes = 28/29 de febrero) y sin depender de la zona horaria.
+ */
+export function sumarMesesISO(fechaISO: string, meses: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fechaISO || '');
+  const base = m ? { y: +m[1], mo: +m[2] - 1, d: +m[3] } : (() => {
+    const h = new Date();
+    return { y: h.getFullYear(), mo: h.getMonth(), d: h.getDate() };
+  })();
+  const total = base.mo + Math.round(Number(meses) || 0);
+  const y = base.y + Math.floor(total / 12);
+  const mo = ((total % 12) + 12) % 12;
+  const ultimoDia = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  const d = Math.min(base.d, ultimoDia);
+  return `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** Fecha local de hoy en formato 'YYYY-MM-DD'. */
+export function hoyISO(): string {
+  const h = new Date();
+  return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+}
+
+/** Interpreta 'YYYY-MM-DD' como medianoche local (new Date('YYYY-MM-DD') la toma como UTC). */
+function fechaLocal(fechaISO: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fechaISO || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(NaN);
+}
+
 /**
  * Genera la tabla completa de amortización mes a mes
  */
@@ -92,17 +131,9 @@ export function generarTablaAmortizacion(
   
   let saldoActual = safeMonto;
   
-  let fechaBase = new Date();
-  if (fechaInicioStr) {
-    const parsed = new Date(fechaInicioStr);
-    if (!isNaN(parsed.getTime())) {
-      fechaBase = parsed;
-    }
-  }
+  const fechaBaseISO = /^\d{4}-\d{2}-\d{2}/.test(fechaInicioStr || '') ? fechaInicioStr : hoyISO();
 
   for (let mes = 1; mes <= safePlazo; mes++) {
-    const fechaVenc = new Date(fechaBase);
-    fechaVenc.setMonth(fechaVenc.getMonth() + mes);
 
     const interes = safeTasa > 0 ? Math.round((saldoActual * r) * 100) / 100 : 0;
     let capital = Math.round((cuota - interes) * 100) / 100;
@@ -114,9 +145,7 @@ export function generarTablaAmortizacion(
 
     const saldoFinal = Math.max(0, Math.round((saldoActual - capital) * 100) / 100);
 
-    const fechaVencIso = !isNaN(fechaVenc.getTime()) 
-      ? fechaVenc.toISOString().split('T')[0] 
-      : new Date().toISOString().split('T')[0];
+    const fechaVencIso = sumarMesesISO(fechaBaseISO, mes);
 
     tabla.push({
       mes,
@@ -233,31 +262,78 @@ CREATE TABLE IF NOT EXISTS public.pagos_quinta_celia (
   creado_en TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 3. Habilitar Seguridad RLS
-ALTER TABLE public.clientes_quinta_celia ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.pagos_quinta_celia ENABLE ROW LEVEL SECURITY;
+-- 3. Seguridad RLS (solo administradores; ver scripts/harden_supabase_rls_v2.sql)
+-- ================================================================
+-- QUINTA CELIA - ENDURECIMIENTO RLS v2 (auditoría 2026-12-13)
+-- Ejecutar UNA vez en Supabase > SQL Editor (rol owner). Es idempotente.
+--
+-- Qué cambia respecto a v1:
+--  * Solo los usuarios de la lista public.app_admins ven y modifican datos
+--    (antes: cualquier usuario autenticado, con USING (true)).
+--  * RLS también en inventario_lotes, prospectos_leads, mensajes_whatsapp
+--    y visitas_terreno (antes quedaban sin RLS si existían).
+--  * anon (clave pública) sin acceso a ninguna tabla.
+--
+-- ANTES de ejecutarlo:
+--  1. Authentication > Users > "Add user": crea tu usuario (correo + contraseña).
+--  2. Authentication > Sign In / Providers: desactiva "Allow new users to sign up".
+--  3. Cambia el correo de la línea marcada con <<< por el tuyo.
+-- ================================================================
 
--- 4. Politicas seguras: anon bloqueado; authenticated autorizado
-DROP POLICY IF EXISTS "Permitir todo a anon en clientes" ON public.clientes_quinta_celia;
-DROP POLICY IF EXISTS "Permitir todo a anon en pagos" ON public.pagos_quinta_celia;
-DROP POLICY IF EXISTS "Clientes autenticados lectura" ON public.clientes_quinta_celia;
-DROP POLICY IF EXISTS "Clientes autenticados escritura" ON public.clientes_quinta_celia;
-DROP POLICY IF EXISTS "Pagos autenticados lectura" ON public.pagos_quinta_celia;
-DROP POLICY IF EXISTS "Pagos autenticados escritura" ON public.pagos_quinta_celia;
+CREATE TABLE IF NOT EXISTS public.app_admins (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  creado_en TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.app_admins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_admins FROM anon, authenticated;
 
-REVOKE ALL ON public.clientes_quinta_celia FROM anon;
-REVOKE ALL ON public.pagos_quinta_celia FROM anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.clientes_quinta_celia TO authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.pagos_quinta_celia TO authenticated;
+-- <<< Cambia este correo por el del administrador (puedes repetir la línea para otra persona)
+INSERT INTO public.app_admins (user_id)
+SELECT id FROM auth.users WHERE email = 'CAMBIA-ESTE-CORREO@ejemplo.com'
+ON CONFLICT DO NOTHING;
 
-CREATE POLICY "Clientes autenticados lectura" ON public.clientes_quinta_celia
-  FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Clientes autenticados escritura" ON public.clientes_quinta_celia
-  FOR ALL TO authenticated USING (true) WITH CHECK (true);
-CREATE POLICY "Pagos autenticados lectura" ON public.pagos_quinta_celia
-  FOR SELECT TO authenticated USING (true);
-CREATE POLICY "Pagos autenticados escritura" ON public.pagos_quinta_celia
-  FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Si no quedó ningún administrador, se detiene aquí (si no, nadie podría ver los datos)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.app_admins) THEN
+    RAISE EXCEPTION 'app_admins está vacía: cambia el correo de la línea marcada con <<< por el de un usuario existente';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.es_admin()
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$ SELECT EXISTS (SELECT 1 FROM public.app_admins WHERE user_id = auth.uid()); $$;
+REVOKE ALL ON FUNCTION public.es_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.es_admin() TO authenticated;
+
+DO $$
+DECLARE
+  t TEXT;
+  pol RECORD;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'clientes_quinta_celia', 'pagos_quinta_celia', 'inventario_lotes',
+    'prospectos_leads', 'mensajes_whatsapp', 'visitas_terreno'
+  ] LOOP
+    IF to_regclass('public.' || t) IS NULL THEN CONTINUE; END IF;
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    -- Quitar TODAS las políticas anteriores (incluidas las abiertas a anon o USING (true))
+    FOR pol IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = t LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol.policyname, t);
+    END LOOP;
+    EXECUTE format('REVOKE ALL ON public.%I FROM anon', t);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO authenticated', t);
+    EXECUTE format(
+      'CREATE POLICY %I ON public.%I FOR ALL TO authenticated USING ((SELECT public.es_admin())) WITH CHECK ((SELECT public.es_admin()))',
+      'solo_admins_' || t, t
+    );
+  END LOOP;
+END $$;
+
+-- Comprobación: hasta 7 filas (6 tablas + app_admins), todas con rowsecurity = true
+SELECT tablename, rowsecurity FROM pg_tables
+WHERE schemaname = 'public'
+  AND tablename IN ('clientes_quinta_celia','pagos_quinta_celia','inventario_lotes','prospectos_leads','mensajes_whatsapp','visitas_terreno','app_admins');
 `;
 }
 
@@ -281,8 +357,7 @@ export function actualizarMoraAmortizacion(
       return { ...item, diasAtraso: 0, montoMora: 0 };
     }
 
-    const fechaVenc = new Date(item.fechaVencimiento);
-    fechaVenc.setHours(0, 0, 0, 0);
+    const fechaVenc = fechaLocal(item.fechaVencimiento);
 
     if (isNaN(fechaVenc.getTime())) {
       return item;
@@ -323,7 +398,7 @@ export function aplicarAbonoCapital(
   metodo: 'transferencia' | 'efectivo' | 'tarjeta' | 'deposito' = 'transferencia',
   referencia: string = ''
 ): { clienteActualizado: ClienteComprador; nuevoPago: PagoRealizado } {
-  const safeAbono = Math.max(0.01, Math.round(Number(montoAbono) * 100) / 100);
+  const safeAbono = Math.round(Number(montoAbono) * 100) / 100;
   const cuotasPagadas = (cliente.amortizacion || []).filter(c => c.estado === 'pagado');
   const cuotasPendientes = (cliente.amortizacion || []).filter(c => c.estado !== 'pagado');
 
@@ -331,12 +406,24 @@ export function aplicarAbonoCapital(
     ? cuotasPagadas[cuotasPagadas.length - 1].saldoFinal 
     : cliente.montoFinanciado;
 
+  if (!Number.isFinite(safeAbono) || safeAbono <= 0) {
+    throw new Error('El abono a capital debe ser mayor que cero.');
+  }
+  if (safeAbono > saldoActual + 0.005) {
+    throw new Error(`El abono (${safeAbono.toFixed(2)}) supera el saldo pendiente (${saldoActual.toFixed(2)}).`);
+  }
+  const saldoTrasAbono = Math.round((saldoActual - safeAbono) * 100) / 100;
+  const interesMensual = Math.round(saldoTrasAbono * (cliente.tasaInteresAnual / 100 / 12) * 100) / 100;
+  if (efecto === 'reducir_plazo' && saldoTrasAbono > 0 && cliente.cuotaMensual <= interesMensual) {
+    throw new Error('La cuota actual no cubre el interés mensual: el saldo crecería. Use "reducir cuota".');
+  }
+
   const nuevoSaldo = Math.max(0, Math.round((saldoActual - safeAbono) * 100) / 100);
   const nuevoReciboNumero = generarNumeroRecibo((cliente.pagos || []).length + 1);
-  const fechaEfectiva = fechaPagoStr || new Date().toISOString().split('T')[0];
+  const fechaEfectiva = fechaPagoStr || hoyISO();
 
   const nuevoPago: PagoRealizado = {
-    id: `pago-cap-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: generarId('pago-cap'),
     reciboNumero: nuevoReciboNumero,
     clienteId: cliente.id,
     clienteNombre: cliente.nombre,
@@ -370,7 +457,6 @@ export function aplicarAbonoCapital(
   } else {
     // Base de fecha para las cuotas restantes
     const primerFechaFutura = cuotasPendientes[0]?.fechaVencimiento || fechaEfectiva;
-    const fechaBase = new Date(primerFechaFutura);
     const r = (cliente.tasaInteresAnual / 100) / 12;
 
     if (efecto === 'reducir_plazo') {
@@ -379,8 +465,7 @@ export function aplicarAbonoCapital(
       let mesIndex = cuotasPagadas.length + 1;
 
       while (saldoEnProceso > 0 && mesIndex <= 600) {
-        const fechaCuota = new Date(fechaBase);
-        fechaCuota.setMonth(fechaCuota.getMonth() + (mesIndex - (cuotasPagadas.length + 1)));
+        const fechaCuota = sumarMesesISO(primerFechaFutura, mesIndex - (cuotasPagadas.length + 1));
 
         const interes = cliente.tasaInteresAnual > 0 
           ? Math.round((saldoEnProceso * r) * 100) / 100 
@@ -398,7 +483,7 @@ export function aplicarAbonoCapital(
 
         nuevaAmortizacion.push({
           mes: mesIndex,
-          fechaVencimiento: fechaCuota.toISOString().split('T')[0],
+          fechaVencimiento: fechaCuota,
           saldoInicial: saldoEnProceso,
           cuota: cuotaMes,
           capital,
@@ -420,8 +505,7 @@ export function aplicarAbonoCapital(
       let mesIndex = cuotasPagadas.length + 1;
 
       for (let i = 0; i < mesesRestantes; i++) {
-        const fechaCuota = new Date(fechaBase);
-        fechaCuota.setMonth(fechaCuota.getMonth() + i);
+        const fechaCuota = sumarMesesISO(primerFechaFutura, i);
 
         const interes = cliente.tasaInteresAnual > 0 
           ? Math.round((saldoEnProceso * r) * 100) / 100 
@@ -439,7 +523,7 @@ export function aplicarAbonoCapital(
 
         nuevaAmortizacion.push({
           mes: mesIndex,
-          fechaVencimiento: fechaCuota.toISOString().split('T')[0],
+          fechaVencimiento: fechaCuota,
           saldoInicial: saldoEnProceso,
           cuota: cuotaMes,
           capital,
