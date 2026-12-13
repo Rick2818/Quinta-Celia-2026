@@ -244,9 +244,7 @@ export default function App() {
 
     if (supabaseConfig.conectado) {
       const res = await guardarClienteEnSupabase(supabaseConfig, nuevoCliente);
-      if (res.exito) {
-        mostrarNotificacion(`✓ Cliente respaldado en Supabase.`);
-      }
+      mostrarNotificacion(res.exito ? `✓ Cliente respaldado en Supabase.` : `⚠️ No se pudo guardar en la nube (Supabase). Quedó solo en este dispositivo: revisa la sesión en Configuración de Supabase.`);
     }
 
     setClienteParaEditar(null);
@@ -262,8 +260,11 @@ export default function App() {
     setIsReciboOpen(true);
 
     if (supabaseConfig.conectado) {
-      await guardarPagoEnSupabase(supabaseConfig, nuevoPago);
-      await guardarClienteEnSupabase(supabaseConfig, clienteActualizado);
+      const resPago = await guardarPagoEnSupabase(supabaseConfig, nuevoPago);
+      const resCliente = await guardarClienteEnSupabase(supabaseConfig, clienteActualizado);
+      if (!resPago.exito || !resCliente.exito) {
+        mostrarNotificacion(`⚠️ No se pudo guardar en la nube (Supabase). Quedó solo en este dispositivo: revisa la sesión en Configuración de Supabase.`);
+      }
     }
   };
 
@@ -277,17 +278,16 @@ export default function App() {
   };
 
   const handleActualizarDocumentosCliente = async (clienteId: string, documentos: NonNullable<ClienteComprador['documentos']>) => {
-    let clienteActualizado: ClienteComprador | null = null;
-    setClientes(prev => prev.map(c => {
-      if (c.id === clienteId) {
-        clienteActualizado = { ...c, documentos, actualizadoEn: new Date().toISOString() };
-        return clienteActualizado;
-      }
-      return c;
-    }));
+    // Se calcula fuera del actualizador de estado: React puede ejecutarlo después,
+    // y entonces la variable seguía en null y los documentos no se subían a la nube.
+    const actual = clientes.find(c => c.id === clienteId);
+    if (!actual) return;
+    const clienteActualizado: ClienteComprador = { ...actual, documentos, actualizadoEn: new Date().toISOString() };
+    setClientes(prev => prev.map(c => (c.id === clienteId ? { ...c, documentos, actualizadoEn: clienteActualizado.actualizadoEn } : c)));
     mostrarNotificacion(`✓ Bóveda de documentos actualizada en el expediente.`);
-    if (clienteActualizado && supabaseConfig.conectado) {
-      await guardarClienteEnSupabase(supabaseConfig, clienteActualizado);
+    if (supabaseConfig.conectado) {
+      const res = await guardarClienteEnSupabase(supabaseConfig, clienteActualizado);
+      if (!res.exito) mostrarNotificacion(`⚠️ No se pudo guardar en la nube (Supabase). Quedó solo en este dispositivo: revisa la sesión en Configuración de Supabase.`);
     }
   };
 
@@ -508,7 +508,7 @@ export default function App() {
       />
 
       {/* 2. Supabase Configuration Modal */}
-      <SupabaseConfigModal
+      {isSupabaseOpen && <SupabaseConfigModal
         isOpen={isSupabaseOpen}
         onClose={() => setIsSupabaseOpen(false)}
         configActual={supabaseConfig}
@@ -516,7 +516,7 @@ export default function App() {
           setSupabaseConfig(nueva);
           mostrarNotificacion(nueva.conectado ? '✓ Conexión con Supabase guardada y activa.' : 'Modo local activo.');
         }}
-      />
+      />}
 
       {/* 3. Nuevo Comprador / Lead Modal */}
       <NuevoCompradorModal

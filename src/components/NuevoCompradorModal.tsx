@@ -4,8 +4,7 @@ import {
   calcularMedidasTerreno, 
   calcularCuotaMensual, 
   generarTablaAmortizacion, 
-  formatMoneda 
-} from '../utils/calculos';
+  formatMoneda, generarId } from '../utils/calculos';
 import { optimizarArchivoDocumento } from '../utils/fileCompressor';
 
 interface NuevoCompradorModalProps {
@@ -109,7 +108,7 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
       const optimizado = await optimizarArchivoDocumento(file);
 
       const nuevoDoc = {
-        id: `doc-${Date.now()}`,
+        id: generarId('doc'),
         tipo: tipo === 'dui' ? 'copia_dui' : tipo === 'promesa' ? 'promesa_venta' : 'escritura_compraventa',
         nombreArchivo: optimizado.nombreArchivo,
         tamanoBytes: optimizado.tamanoBytes,
@@ -143,7 +142,7 @@ export const NuevoCompradorModal: React.FC<NuevoCompradorModalProps> = ({
 
     const nuevoCliente: ClienteComprador = {
       ...(clienteEditar || {} as ClienteComprador),
-      id: clienteEditar?.id || `cliente-${Date.now()}`,
+      id: clienteEditar?.id || generarId('cliente'),
       nombre: nombre.trim(),
       email: email.trim(),
       telefono: telefono.trim(),

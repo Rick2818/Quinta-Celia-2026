@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { ClienteComprador, PagoRealizado, AmortizacionItem } from '../types';
-import { formatMoneda, generarNumeroRecibo } from '../utils/calculos';
+import { formatMoneda, generarNumeroRecibo, generarId } from '../utils/calculos';
 import { Sparkles, Clock, DollarSign } from 'lucide-react';
 
 interface RegistroPagoModalProps {
@@ -101,7 +101,7 @@ export const RegistroPagoModal: React.FC<RegistroPagoModalProps> = ({
 
     if (tipoPagoModo === 'capital') {
       const nuevoPago: PagoRealizado = {
-        id: `pago-${Date.now()}`,
+        id: generarId('pago'),
         reciboNumero,
         clienteId: cliente.id,
         clienteNombre: cliente.nombre,
@@ -141,7 +141,7 @@ export const RegistroPagoModal: React.FC<RegistroPagoModalProps> = ({
     }
 
     const nuevoPago: PagoRealizado = {
-      id: `pago-${Date.now()}`,
+      id: generarId('pago'),
       reciboNumero,
       clienteId: cliente.id,
       clienteNombre: cliente.nombre,

@@ -56,7 +56,7 @@ export const ExportarEscritorioModal: React.FC<ExportarEscritorioModalProps> = (
       // Fallback 2: data URI directo si fetch falla
       try {
         const cacheBuster = `?t=${Date.now()}`;
-        const fallbackRes = await fetch(`/Terrenos%20Ricardo.html${cacheBuster}`, {
+        const fallbackRes = await fetch(`Terrenos%20Ricardo.html${cacheBuster}`, {
           cache: 'no-store',
           headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' }
         });
