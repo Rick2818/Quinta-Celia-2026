@@ -93,6 +93,26 @@ export function calcularAreaPorLadosYDiagonal(
 }
 
 /**
+ * Área APROXIMADA con solo los 4 linderos (sin diagonal), fórmula de Brahmagupta.
+ * Con 4 lados el área exacta no se puede saber (el lote se puede "deformar"); esta fórmula da el
+ * máximo posible, que en lotes casi rectangulares queda muy cerca del real (normalmente < 1 %).
+ * Es mejor que promediar lados opuestos. Si se mide la diagonal, usar calcularAreaPorLadosYDiagonal.
+ */
+export function calcularAreaAproximadaPorLados(
+  frente: number,
+  ladoDerecho: number,
+  fondo: number,
+  ladoIzquierdo: number
+): { areaM2: number; varasCuadradas: number; perimetro: number } | null {
+  const lados = [frente, ladoDerecho, fondo, ladoIzquierdo];
+  if (!lados.every((l) => Number.isFinite(l) && l > 0)) return null;
+  const s = lados.reduce((t, l) => t + l, 0) / 2;
+  if (lados.some((l) => l >= s)) return null; // un lado más largo que los otros tres juntos: no cierra
+  const areaM2 = redondear2(Math.sqrt(lados.reduce((t, l) => t * (s - l), 1)));
+  return { areaM2, varasCuadradas: redondear2(areaM2 * M2_A_VARAS2), perimetro: redondear2(2 * s) };
+}
+
+/**
  * Área de un lote de cualquier forma a partir de las coordenadas de sus esquinas (fórmula de Gauss / "cordones de zapato").
  * Los puntos van en orden alrededor del lote, en metros (por ejemplo, los del plano del topógrafo).
  */

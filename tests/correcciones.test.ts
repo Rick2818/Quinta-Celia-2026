@@ -15,6 +15,7 @@ import {
   calcularMedidasTerreno,
   calcularAreaPorLadosYDiagonal,
   calcularAreaPorCoordenadas,
+  calcularAreaAproximadaPorLados,
 } from '../src/utils/calculos';
 import { numeroDe, sesionPorVencer, medidasDesdeFila } from '../src/services/supabaseService';
 import type { ClienteComprador } from '../src/types';
@@ -171,6 +172,14 @@ prueba('lote cóncavo: con la diagonal interior coincide con coordenadas', () =>
   const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
   igual(calcularAreaPorCoordenadas(pts)?.areaM2, 6);
   igual(calcularAreaPorLadosYDiagonal(d(1, 2), d(2, 3), d(3, 0), d(0, 1), d(1, 3))?.areaM2, 6);
+});
+prueba('solo 4 lados (sin diagonal) se acerca a menos de 0.1 % en lote irregular', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 22, y: 0 }, { x: 26, y: 31 }, { x: -3, y: 30 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  const aprox = calcularAreaAproximadaPorLados(d(0, 1), d(1, 2), d(2, 3), d(3, 0))!.areaM2;
+  if (Math.abs(aprox - 777.5) / 777.5 > 0.001) throw new Error(`aprox ${aprox}`);
+  igual(calcularAreaAproximadaPorLados(20, 25, 20, 25)?.areaM2, 500);
+  igual(calcularAreaAproximadaPorLados(1, 1, 1, 10), null);
 });
 prueba('medidas que no cierran un triángulo se rechazan', () => {
   igual(calcularAreaPorLadosYDiagonal(10, 10, 10, 10, 25), null);
