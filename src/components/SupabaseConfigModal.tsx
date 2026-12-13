@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { SupabaseSettings } from '../types';
-import { probarConexionSupabase, guardarSupabaseConfig, defaultSupabaseSettings, iniciarSesionSupabase, cerrarSesionSupabase } from '../services/supabaseService';
+import { probarConexionSupabase, guardarSupabaseConfig, defaultSupabaseSettings, iniciarSesionSupabase, cerrarSesionSupabase, obtenerSupabaseConfig } from '../services/supabaseService';
+
+const mismaUrl = (a?: string, b?: string) => (a || '').trim().replace(/\/+$/, '') === (b || '').trim().replace(/\/+$/, '');
 import { generarSupabaseSQL } from '../utils/calculos';
 
 interface SupabaseConfigModalProps {
@@ -18,11 +20,16 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
 }) => {
   const [url, setUrl] = useState(configActual.url || '');
   const [anonKey, setAnonKey] = useState(configActual.anonKey || '');
-  const [sesion, setSesion] = useState<Pick<SupabaseSettings, 'accessToken' | 'refreshToken' | 'expiraEn' | 'emailUsuario'>>({
-    accessToken: configActual.accessToken || '',
-    refreshToken: configActual.refreshToken || '',
-    expiraEn: configActual.expiraEn,
-    emailUsuario: configActual.emailUsuario,
+  // La sesión se toma de lo guardado: la renovación automática actualiza localStorage, no el estado de App.
+  const [sesion, setSesion] = useState<Pick<SupabaseSettings, 'accessToken' | 'refreshToken' | 'expiraEn' | 'emailUsuario'>>(() => {
+    const guardada = obtenerSupabaseConfig();
+    const fuente = mismaUrl(guardada.url, configActual.url) && guardada.refreshToken ? guardada : configActual;
+    return {
+      accessToken: fuente.accessToken || '',
+      refreshToken: fuente.refreshToken || '',
+      expiraEn: fuente.expiraEn,
+      emailUsuario: fuente.emailUsuario,
+    };
   });
   const accessToken = sesion.accessToken || '';
   const [emailLogin, setEmailLogin] = useState(configActual.emailUsuario || '');
@@ -83,13 +90,19 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
   };
 
   const handleGuardar = () => {
+    // No pisar una sesión renovada mientras el modal estaba abierto (misma URL de proyecto)
+    const guardada = obtenerSupabaseConfig();
+    const vigente = sesion.refreshToken && mismaUrl(guardada.url, url) && guardada.refreshToken
+      && (guardada.expiraEn || 0) >= (sesion.expiraEn || 0)
+      ? guardada
+      : sesion;
     const nueva: SupabaseSettings = {
       url: url.trim(),
       anonKey: anonKey.trim(),
-      accessToken: accessToken.trim(),
-      refreshToken: sesion.refreshToken,
-      expiraEn: sesion.expiraEn,
-      emailUsuario: sesion.emailUsuario,
+      accessToken: (vigente.accessToken || '').trim(),
+      refreshToken: vigente.refreshToken,
+      expiraEn: vigente.expiraEn,
+      emailUsuario: vigente.emailUsuario,
       tableNameClientes: tableNameClientes.trim() || 'clientes_quinta_celia',
       tableNamePagos: 'pagos_quinta_celia',
       conectado: Boolean(url.trim() && anonKey.trim()),
