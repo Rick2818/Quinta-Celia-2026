@@ -1,0 +1,67 @@
+name: Mantenimiento (web viva y Supabase activo)
+
+# Lunes y jueves a las 14:00 UTC (8:00 am en El Salvador).
+# Si un paso falla, GitHub envía un correo al dueño del repositorio.
+on:
+  schedule:
+    - cron: "0 14 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Comprobar que la web publicada responde
+        env:
+          URL_SITIO: https://rick2818.github.io/Quinta-Celia-2026/
+        run: |
+          for intento in 1 2 3; do
+            codigo=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$URL_SITIO" || true)
+            echo "Intento $intento: HTTP $codigo"
+            if [ "$codigo" = "200" ]; then exit 0; fi
+            sleep 60
+          done
+          echo "::error::La web $URL_SITIO no responde (último código: $codigo)"
+          exit 1
+
+  # Job aparte: si la web falla, el ping a Supabase se ejecuta igual.
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mantener Supabase activo (llamar a public.ping)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::Faltan los secretos SUPABASE_URL y SUPABASE_ANON_KEY (ver docs/ops/MANTENIMIENTO.md). No se hizo ping."
+            exit 0
+          fi
+          codigo=$(curl -s -o /tmp/ping.txt -w "%{http_code}" --max-time 30 -X POST \
+            "${SUPABASE_URL%/}/rest/v1/rpc/ping" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" -d '{}' || true)
+          echo "Supabase respondió HTTP $codigo: $(cat /tmp/ping.txt 2>/dev/null)"
+          if [ "$codigo" != "200" ]; then
+            echo "::error::Supabase no respondió al ping. ¿Está pausado o falta ejecutar scripts/keepalive_ping.sql?"
+            exit 1
+          fi
+
+  # GitHub apaga las tareas programadas de un repositorio público tras 60 días
+  # sin cambios. Este paso vuelve a activarla para que no se apague sola.
+  seguir-activo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Reactivar este workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/mantenimiento.yml/enable"
