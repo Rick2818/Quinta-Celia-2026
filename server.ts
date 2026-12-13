@@ -18,7 +18,7 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // Configurar trust proxy para detectar SSL detrás de balanceadores (Cloudflare, Nginx, Railway, Render)
 app.set('trust proxy', 1);
@@ -35,8 +35,8 @@ app.use((req, res, next) => {
 });
 
 // Security: limit payload size to prevent memory exhaustion
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '200kb' }));
+app.use(express.urlencoded({ extended: true, limit: '200kb' }));
 
 // Security Headers Middleware (SSL/TLS & Defense-in-Depth)
 app.use((req, res, next) => {
@@ -108,9 +108,11 @@ app.get('/api/descargar-html', (req, res) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   
-  const requestedName = typeof req.query.name === 'string' && req.query.name.trim() 
-    ? req.query.name.trim() 
-    : 'Terrenos-Ricardo-120-Meses.html';
+  // Solo letras, números, espacios, guion, punto y guion bajo (evita inyectar comillas en la cabecera)
+  const nombreLimpio = typeof req.query.name === 'string'
+    ? req.query.name.replace(/[^\w .\-áéíóúñÁÉÍÓÚÑ]/g, '').trim().slice(0, 80)
+    : '';
+  const requestedName = nombreLimpio && nombreLimpio.endsWith('.html') ? nombreLimpio : 'Terrenos-Ricardo-120-Meses.html';
 
   const filePath = path.resolve(process.cwd(), 'Terrenos Ricardo.html');
   if (fs.existsSync(filePath)) {
@@ -125,21 +127,6 @@ app.get('/api/descargar-html', (req, res) => {
     return res.sendFile(distPath);
   }
   return res.status(404).send('Archivo Terrenos Ricardo.html aún no generado.');
-});
-
-// Endpoint: Descargar archivo ZIP con todo el código fuente
-app.get('/api/descargar-zip', (req, res) => {
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-
-  const zipPath = path.resolve(process.cwd(), 'fuente-terrenos-ricardo.zip');
-  if (fs.existsSync(zipPath)) {
-    res.setHeader('Content-Disposition', 'attachment; filename="fuente-terrenos-ricardo.zip"');
-    res.setHeader('Content-Type', 'application/zip');
-    return res.sendFile(zipPath);
-  }
-  return res.status(404).send('Archivo ZIP no encontrado.');
 });
 
 // Endpoint: Orquestador Multi-Agente de 3 Niveles (Topógrafo, Actuario y Auditor Fail-Closed)
@@ -232,13 +219,22 @@ app.post('/api/whatsapp/mensaje', rateLimiter(60), async (req, res) => {
     if (!mensaje || !telefono) {
       return res.status(400).json({ error: 'El mensaje y teléfono son obligatorios.' });
     }
+    // OWASP LLM01: limitar tamaño y forma de lo que llega al prompt
+    if (String(mensaje).length > 1000 || String(telefono).length > 30) {
+      return res.status(413).json({ error: 'Mensaje demasiado largo.' });
+    }
+    if (contextoClienteActual != null && (typeof contextoClienteActual !== 'object' || Array.isArray(contextoClienteActual) || JSON.stringify(contextoClienteActual).length > 4000)) {
+      return res.status(400).json({ error: 'Contexto de cliente inválido.' });
+    }
+    const contextoSeguro = contextoClienteActual || undefined;
+    const lotesSeguros = Array.isArray(lotesDisponibles) ? lotesDisponibles.slice(0, 50) : [];
 
     const respuestaAgent = await responderMensajeWhatsApp({
-      mensaje: String(mensaje),
-      telefono: String(telefono),
-      nombreContacto: nombreContacto ? String(nombreContacto) : undefined,
-      contextoClienteActual,
-      lotesDisponibles,
+      mensaje: String(mensaje).slice(0, 1000),
+      telefono: String(telefono).replace(/[^\d+]/g, '').slice(0, 20),
+      nombreContacto: nombreContacto ? String(nombreContacto).slice(0, 100) : undefined,
+      contextoClienteActual: contextoSeguro,
+      lotesDisponibles: lotesSeguros,
       apiKey: process.env.GEMINI_API_KEY
     });
 
@@ -249,7 +245,7 @@ app.post('/api/whatsapp/mensaje', rateLimiter(60), async (req, res) => {
     });
   } catch (err: any) {
     console.error('Error en /api/whatsapp/mensaje:', err);
-    res.status(500).json({ error: 'Error al procesar mensaje de WhatsApp', detalle: err?.message });
+    res.status(500).json({ error: 'Error al procesar mensaje de WhatsApp' });
   }
 });
 
@@ -290,7 +286,8 @@ app.post('/api/recibo/enviar-email', rateLimiter(30), async (req, res) => {
     const envioId = `ENV-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const fechaEnvio = new Date().toISOString();
 
-    console.log(`[QUINTA CELIA EMAIL DISPATCH] Recibo ${safeReciboNumero} despachado a: ${cleanEmail} para ${safeClienteNombre}. Mes #${safeMes} ($${safeMonto})`);
+    // Sin datos personales en los registros (correo y nombre del cliente fuera del log)
+    console.log(`[QUINTA CELIA EMAIL] Recibo ${safeReciboNumero} procesado (mes #${safeMes}).`);
 
     res.json({
       exito: true,
@@ -308,7 +305,7 @@ app.post('/api/recibo/enviar-email', rateLimiter(30), async (req, res) => {
     });
   } catch (err: any) {
     console.error('Error en /api/recibo/enviar-email:', err);
-    res.status(500).json({ error: 'Error al despachar el recibo', detalle: err?.message });
+    res.status(500).json({ error: 'Error al despachar el recibo' });
   }
 });
 
@@ -370,7 +367,10 @@ async function startServer() {
     });
   });
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // Por defecto solo esta computadora (127.0.0.1). Para exponerlo en la red local: HOST=0.0.0.0.
+  // En contenedores (Cloud Run / AI Studio, que definen K_SERVICE) se escucha en 0.0.0.0.
+  const HOST = process.env.HOST || (process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1');
+  app.listen(PORT, HOST, () => {
     console.log(`Servidor Quinta Celia iniciado en http://localhost:${PORT}`);
   });
 }

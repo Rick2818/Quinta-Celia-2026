@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SupabaseSettings } from '../types';
-import { probarConexionSupabase, guardarSupabaseConfig, defaultSupabaseSettings } from '../services/supabaseService';
+import { probarConexionSupabase, guardarSupabaseConfig, defaultSupabaseSettings, iniciarSesionSupabase, cerrarSesionSupabase } from '../services/supabaseService';
 import { generarSupabaseSQL } from '../utils/calculos';
 
 interface SupabaseConfigModalProps {
@@ -16,15 +16,58 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
   configActual,
   onGuardarConfig
 }) => {
-  if (!isOpen) return null;
-
   const [url, setUrl] = useState(configActual.url || '');
   const [anonKey, setAnonKey] = useState(configActual.anonKey || '');
-  const [accessToken, setAccessToken] = useState(configActual.accessToken || '');
+  const [sesion, setSesion] = useState<Pick<SupabaseSettings, 'accessToken' | 'refreshToken' | 'expiraEn' | 'emailUsuario'>>({
+    accessToken: configActual.accessToken || '',
+    refreshToken: configActual.refreshToken || '',
+    expiraEn: configActual.expiraEn,
+    emailUsuario: configActual.emailUsuario,
+  });
+  const accessToken = sesion.accessToken || '';
+  const [emailLogin, setEmailLogin] = useState(configActual.emailUsuario || '');
+  const [passwordLogin, setPasswordLogin] = useState('');
+  const [entrando, setEntrando] = useState(false);
+  const [mensajeLogin, setMensajeLogin] = useState<{ exito: boolean; mensaje: string } | null>(null);
   const [tableNameClientes, setTableNameClientes] = useState(configActual.tableNameClientes || 'clientes_quinta_celia');
   const [probando, setProbando] = useState(false);
   const [resultadoTest, setResultadoTest] = useState<{ exito: boolean; mensaje: string } | null>(null);
   const [copiadoSQL, setCopiadoSQL] = useState(false);
+
+  if (!isOpen) return null;
+
+  const baseConfig = (): SupabaseSettings => ({
+    ...configActual,
+    url: url.trim(),
+    anonKey: anonKey.trim(),
+    tableNameClientes: tableNameClientes.trim() || 'clientes_quinta_celia',
+    tableNamePagos: 'pagos_quinta_celia',
+    conectado: Boolean(url.trim() && anonKey.trim()),
+  });
+
+  const handleIniciarSesion = async () => {
+    setEntrando(true);
+    setMensajeLogin(null);
+    const res = await iniciarSesionSupabase(baseConfig(), emailLogin, passwordLogin);
+    setPasswordLogin('');
+    setEntrando(false);
+    setMensajeLogin({ exito: res.exito, mensaje: res.mensaje });
+    if (res.exito && res.config) {
+      setSesion({
+        accessToken: res.config.accessToken,
+        refreshToken: res.config.refreshToken,
+        expiraEn: res.config.expiraEn,
+        emailUsuario: res.config.emailUsuario,
+      });
+    }
+  };
+
+  const handleCerrarSesion = () => {
+    const nueva = cerrarSesionSupabase(baseConfig());
+    setSesion({ accessToken: '', refreshToken: '', expiraEn: undefined, emailUsuario: undefined });
+    setMensajeLogin({ exito: true, mensaje: 'Sesión cerrada en este dispositivo.' });
+    onGuardarConfig(nueva);
+  };
 
   const handleProbarConexion = async () => {
     setProbando(true);
@@ -44,6 +87,9 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
       url: url.trim(),
       anonKey: anonKey.trim(),
       accessToken: accessToken.trim(),
+      refreshToken: sesion.refreshToken,
+      expiraEn: sesion.expiraEn,
+      emailUsuario: sesion.emailUsuario,
       tableNameClientes: tableNameClientes.trim() || 'clientes_quinta_celia',
       tableNamePagos: 'pagos_quinta_celia',
       conectado: Boolean(url.trim() && anonKey.trim()),
@@ -132,22 +178,63 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                 type="password"
                 value={anonKey}
                 onChange={(e) => setAnonKey(e.target.value)}
-                placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                placeholder="sb_publishable_..."
                 className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               />
             </div>
 
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                JWT de usuario autenticado (opcional, recomendado):
-              </label>
-              <input
-                type="password"
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-                placeholder="Token de sesion Supabase Auth para RLS authenticated"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              />
+            <div className="rounded-xl border border-slate-700 p-3 space-y-2">
+              <p className="text-slate-300 font-semibold">
+                Inicio de sesión (obligatorio para ver y guardar clientes):
+              </p>
+              {sesion.accessToken ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-emerald-300" role="status">
+                    Sesión activa{sesion.emailUsuario ? `: ${sesion.emailUsuario}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCerrarSesion}
+                    className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-xs cursor-pointer"
+                  >
+                    Cerrar sesión
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="supabase-email" className="block text-slate-400">Correo</label>
+                  <input
+                    id="supabase-email"
+                    type="email"
+                    autoComplete="username"
+                    value={emailLogin}
+                    onChange={(e) => setEmailLogin(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  <label htmlFor="supabase-password" className="block text-slate-400">Contraseña</label>
+                  <input
+                    id="supabase-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={passwordLogin}
+                    onChange={(e) => setPasswordLogin(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleIniciarSesion}
+                    disabled={entrando || !url.trim() || !anonKey.trim() || !emailLogin.trim() || !passwordLogin}
+                    className="w-full py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold text-xs cursor-pointer"
+                  >
+                    {entrando ? 'Entrando...' : 'Iniciar sesión'}
+                  </button>
+                </>
+              )}
+              {mensajeLogin && (
+                <p role="alert" className={mensajeLogin.exito ? 'text-emerald-300' : 'text-rose-300'}>
+                  {mensajeLogin.mensaje}
+                </p>
+              )}
             </div>
 
             <div>

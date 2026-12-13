@@ -1,17 +1,19 @@
 {
-  "name": "react-example",
+  "name": "quinta-celia-2026",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/generate-single-html.js",
-    "start": "node dist/server.cjs",
+    "build": "vite build && node scripts/generate-single-html.js && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist-server/server.cjs",
+    "start": "node dist-server/server.cjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx scripts/run-500-tests.ts",
-    "deploy:celular": "npm run build && git add . && git commit -m \"auto-deploy: celular\" && git push origin main"
+    "test": "tsx scripts/run-500-tests.ts && tsx tests/correcciones.test.ts",
+    "deploy:celular": "npm run build && git add . && git commit -m \"auto-deploy: celular\" && git push origin main",
+    "audit": "npm audit --omit=dev --audit-level=high",
+    "site": "node scripts/preparar-sitio.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -21,7 +23,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "canvas-confetti": "^1.9.4",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",

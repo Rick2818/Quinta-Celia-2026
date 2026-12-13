@@ -14,6 +14,139 @@ export const defaultSupabaseSettings: SupabaseSettings = {
   conectado: false,
 };
 
+/**
+ * Convierte el primer valor numérico válido. Conserva el 0 (una tasa de 0% sigue siendo 0%),
+ * a diferencia de `Number(x) || respaldo`, que convertía 0 en el valor de respaldo.
+ */
+export function numeroDe(...valores: unknown[]): number {
+  for (const v of valores) {
+    if (v === null || v === undefined || v === '') continue;
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return NaN;
+}
+
+/** true si la sesión de Supabase Auth vence en menos de 60 s. */
+export function sesionPorVencer(config: Pick<SupabaseSettings, 'expiraEn'>, ahoraMs: number = Date.now()): boolean {
+  if (!config.expiraEn) return false;
+  return config.expiraEn * 1000 - ahoraMs < 60_000;
+}
+
+function limpiarUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+interface RespuestaSesion {
+  access_token: string;
+  refresh_token: string;
+  expires_at?: number;
+  expires_in?: number;
+  user?: { email?: string };
+}
+
+function aplicarSesion(config: SupabaseSettings, s: RespuestaSesion): SupabaseSettings {
+  return {
+    ...config,
+    accessToken: s.access_token,
+    refreshToken: s.refresh_token,
+    expiraEn: s.expires_at || Math.floor(Date.now() / 1000) + (s.expires_in || 3600),
+    emailUsuario: s.user?.email || config.emailUsuario,
+  };
+}
+
+/**
+ * Inicia sesión con Supabase Auth (correo y contraseña). La contraseña no se guarda:
+ * solo se conservan el token de acceso (expira) y el de renovación.
+ */
+export async function iniciarSesionSupabase(
+  config: SupabaseSettings,
+  email: string,
+  password: string
+): Promise<{ exito: boolean; mensaje: string; config?: SupabaseSettings }> {
+  if (!config.url || !config.anonKey) {
+    return { exito: false, mensaje: 'Primero ingresa la URL del proyecto y la clave pública.' };
+  }
+  try {
+    const res = await fetch(`${limpiarUrl(config.url)}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: config.anonKey.trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    if (!res.ok) {
+      return { exito: false, mensaje: 'Correo o contraseña incorrectos, o el usuario no existe.' };
+    }
+    const datos = (await res.json()) as RespuestaSesion;
+    const nueva = aplicarSesion(config, datos);
+    guardarSupabaseConfig(nueva);
+    return { exito: true, mensaje: `Sesión iniciada como ${nueva.emailUsuario || email}.`, config: nueva };
+  } catch {
+    return { exito: false, mensaje: 'No se pudo contactar a Supabase. Revisa la conexión.' };
+  }
+}
+
+/** Cierra la sesión local (borra los tokens guardados en este navegador). */
+export function cerrarSesionSupabase(config: SupabaseSettings): SupabaseSettings {
+  const sinSesion = { accessToken: '', refreshToken: '', expiraEn: undefined, emailUsuario: undefined };
+  // Se borra la sesión sobre lo guardado (no se pisan otros campos con valores viejos)
+  guardarSupabaseConfig({ ...obtenerSupabaseConfig(), ...sinSesion });
+  return { ...config, ...sinSesion };
+}
+
+let renovacionEnCurso: Promise<SupabaseSettings> | null = null;
+
+/** Renueva el token si está por vencer (o si se fuerza). Una sola renovación a la vez. */
+async function asegurarSesion(config: SupabaseSettings, forzar = false): Promise<SupabaseSettings> {
+  if (!config.refreshToken || (!forzar && !sesionPorVencer(config))) return config;
+  if (renovacionEnCurso) return renovacionEnCurso;
+  renovacionEnCurso = (async () => {
+    try {
+      const res = await fetch(`${limpiarUrl(config.url)}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { apikey: config.anonKey.trim(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: config.refreshToken }),
+      });
+      // Solo un token inválido o revocado cierra la sesión; un 429/5xx pasajero no.
+      if (res.status === 400 || res.status === 401) return cerrarSesionSupabase(config);
+      if (!res.ok) return config;
+      const nueva = aplicarSesion(config, (await res.json()) as RespuestaSesion);
+      const guardada = obtenerSupabaseConfig();
+      guardarSupabaseConfig({ ...guardada, ...pickSesion(nueva) });
+      return nueva;
+    } catch {
+      return config;
+    } finally {
+      renovacionEnCurso = null;
+    }
+  })();
+  return renovacionEnCurso;
+}
+
+/**
+ * fetch a Supabase con la sesión vigente: renueva antes de vencer y,
+ * si el servidor responde 401, renueva una vez y reintenta.
+ */
+export async function supabaseFetch(config: SupabaseSettings, url: string, init: RequestInit = {}): Promise<Response> {
+  const guardada = obtenerSupabaseConfig();
+  const mismaBase = limpiarUrl(guardada.url || '') === limpiarUrl(config.url || '');
+  const base = mismaBase && guardada.refreshToken ? { ...config, ...pickSesion(guardada) } : config;
+  const hacer = (c: SupabaseSettings) => fetch(url, {
+    ...init,
+    headers: { ...getSupabaseHeaders(c), ...(init.headers as Record<string, string> | undefined) },
+  });
+  const vigente = await asegurarSesion(base);
+  const res = await hacer(vigente);
+  if (res.status === 401 && vigente.refreshToken) {
+    const renovada = await asegurarSesion(vigente, true);
+    if (renovada.accessToken && renovada.accessToken !== vigente.accessToken) return hacer(renovada);
+  }
+  return res;
+}
+
+function pickSesion(c: SupabaseSettings): Partial<SupabaseSettings> {
+  return { accessToken: c.accessToken, refreshToken: c.refreshToken, expiraEn: c.expiraEn, emailUsuario: c.emailUsuario };
+}
+
 function getSupabaseHeaders(config: SupabaseSettings): Record<string, string> {
   const anonKey = config.anonKey.trim();
   const bearerToken = (config.accessToken || config.anonKey).trim();
@@ -133,14 +266,14 @@ export async function guardarClienteSupabase(cliente: ClienteComprador, config: 
 
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await supabaseFetch(config, endpoint, {
       method: 'POST',
       headers: {
-        ...getSupabaseHeaders(config),
-        'Prefer': 'resolution=merge-duplicates'
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
       },
       body: JSON.stringify(payload)
     });
+    if (!res.ok) console.warn(`Supabase rechazó el guardado (HTTP ${res.status}).`);
     return res.ok;
   } catch (err) {
     console.warn('Supabase post error, cached locally:', err);
@@ -174,14 +307,15 @@ export async function registrarPagoSupabase(pago: PagoRealizado, config: Supabas
   };
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await supabaseFetch(config, endpoint, {
       method: 'POST',
       headers: {
-        ...getSupabaseHeaders(config),
-        'Prefer': 'return=minimal'
+        // upsert por id: un reintento no duplica ni falla con 409
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
       },
       body: JSON.stringify(payload)
     });
+    if (!res.ok) console.warn(`Supabase rechazó el guardado (HTTP ${res.status}).`);
     return res.ok;
   } catch (e) {
     console.warn('Supabase error on payment:', e);
@@ -410,10 +544,7 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
     const cleanUrl = config.url.trim().replace(/\/+$/, '');
     const endpoint = `${cleanUrl}/rest/v1/${config.tableNameClientes || 'clientes_quinta_celia'}?select=*&order=creado_en.desc`;
 
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: getSupabaseHeaders(config)
-    });
+    const res = await supabaseFetch(config, endpoint, { method: 'GET' });
 
     if (!res.ok) return null;
     const rows = await res.json();
@@ -426,9 +557,9 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
       }
 
       if (datosObj && typeof datosObj === 'object' && datosObj.nombre) {
-        const montoFinanciado = Number(r.monto_financiado) || Number(datosObj.montoFinanciado) || 16000;
-        const tasaInteres = Number(r.tasa_interes_anual) || Number(datosObj.tasaInteresAnual) || 9.5;
-        const plazo = Number(r.plazo_meses) || Number(datosObj.plazoMeses) || 36;
+        const montoFinanciado = numeroDe(r.monto_financiado, datosObj.montoFinanciado, 16000);
+        const tasaInteres = numeroDe(r.tasa_interes_anual, datosObj.tasaInteresAnual, 9.5);
+        const plazo = numeroDe(r.plazo_meses, datosObj.plazoMeses, 36);
         const fechaInicio = r.fecha_inicio || datosObj.fechaInicio || '2026-01-01';
 
         return {
@@ -440,12 +571,12 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
           email: r.email || datosObj.email,
           loteNombre: r.lote_nombre || datosObj.loteNombre,
           loteNumero: r.lote_numero || datosObj.loteNumero,
-          precioTotal: Number(r.precio_total) || Number(datosObj.precioTotal),
-          enganche: Number(r.enganche) || Number(datosObj.enganche),
+          precioTotal: numeroDe(r.precio_total, datosObj.precioTotal, 0),
+          enganche: numeroDe(r.enganche, datosObj.enganche, 0),
           montoFinanciado,
           plazoMeses: plazo,
           tasaInteresAnual: tasaInteres,
-          cuotaMensual: Number(r.cuota_mensual) || Number(datosObj.cuotaMensual),
+          cuotaMensual: numeroDe(r.cuota_mensual, datosObj.cuotaMensual, 0),
           estado: r.estado || datosObj.estado || 'activo',
           amortizacion: (Array.isArray(datosObj.amortizacion) && datosObj.amortizacion.length > 0)
             ? datosObj.amortizacion
@@ -454,9 +585,9 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
         };
       }
 
-      const montoFinanciado = Number(r.monto_financiado) || 16000;
-      const tasaInteres = Number(r.tasa_interes_anual) || 9.5;
-      const plazo = Number(r.plazo_meses) || 36;
+      const montoFinanciado = numeroDe(r.monto_financiado, 16000);
+      const tasaInteres = numeroDe(r.tasa_interes_anual, 9.5);
+      const plazo = numeroDe(r.plazo_meses, 36);
       const fechaInicio = r.fecha_inicio || new Date().toISOString().split('T')[0];
 
       return {
@@ -469,12 +600,12 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
         loteNombre: r.lote_nombre || 'Lote Quinta Celia',
         loteNumero: r.lote_numero || '1',
         medidas: {
-          x1: Number(r.medida_x1) || 20,
-          x2: Number(r.medida_x2) || 20,
-          y1: Number(r.medida_y1) || 25,
-          areaM2: Number(r.area_m2) || 500,
+          x1: numeroDe(r.medida_x1, 20),
+          x2: numeroDe(r.medida_x2, 20),
+          y1: numeroDe(r.medida_y1, 25),
+          areaM2: numeroDe(r.area_m2, 500),
           perimetro: 90,
-          varasCuadradas: Math.round((Number(r.area_m2) || 500) * 1.4308),
+          varasCuadradas: Math.round(numeroDe(r.area_m2, 500) * 1.4308),
           tipoPoligono: 'regular' as const,
           anguloInclinacion: 2
         },
@@ -482,14 +613,14 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
         topografoNombre: 'Ing. Celso R. Valdivia (20+ años exp.)',
         topografoDictamen: r.topografo_dictamen || 'Medidas x1, x2 y y1 validadas.',
         topografoFecha: new Date().toISOString().split('T')[0],
-        precioM2: Number(r.precio_m2) || 45,
-        precioTotal: Number(r.precio_total) || 20000,
-        enganche: Number(r.enganche) || 4000,
+        precioM2: numeroDe(r.precio_m2, 45),
+        precioTotal: numeroDe(r.precio_total, 20000),
+        enganche: numeroDe(r.enganche, 4000),
         enganchePorcentaje: 20,
         montoFinanciado,
         plazoMeses: plazo,
         tasaInteresAnual: tasaInteres,
-        cuotaMensual: Number(r.cuota_mensual) || 500,
+        cuotaMensual: numeroDe(r.cuota_mensual, 500),
         fechaInicio,
         estado: r.estado || 'activo',
         amortizacion: generarTablaAmortizacion(montoFinanciado, tasaInteres, plazo, fechaInicio),
@@ -526,10 +657,7 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
     const q = encodeURIComponent(`*${termino.trim()}*`);
     const endpoint = `${cleanUrl}/rest/v1/${config.tableNameClientes || 'clientes_quinta_celia'}?or=(nombre.ilike.${q},cedula.ilike.${q},lote_nombre.ilike.${q},telefono.ilike.${q})&order=creado_en.desc&limit=25`;
 
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: getSupabaseHeaders(config)
-    });
+    const res = await supabaseFetch(config, endpoint, { method: 'GET' });
 
     if (!res.ok) return [];
     const rows = await res.json();
@@ -542,9 +670,9 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
       }
 
       if (datosObj && typeof datosObj === 'object' && datosObj.nombre) {
-        const montoFinanciado = Number(r.monto_financiado) || Number(datosObj.montoFinanciado) || 16000;
-        const tasaInteres = Number(r.tasa_interes_anual) || Number(datosObj.tasaInteresAnual) || 9.5;
-        const plazo = Number(r.plazo_meses) || Number(datosObj.plazoMeses) || 36;
+        const montoFinanciado = numeroDe(r.monto_financiado, datosObj.montoFinanciado, 16000);
+        const tasaInteres = numeroDe(r.tasa_interes_anual, datosObj.tasaInteresAnual, 9.5);
+        const plazo = numeroDe(r.plazo_meses, datosObj.plazoMeses, 36);
         const fechaInicio = r.fecha_inicio || datosObj.fechaInicio || '2026-01-01';
 
         return {
@@ -556,12 +684,12 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
           email: r.email || datosObj.email,
           loteNombre: r.lote_nombre || datosObj.loteNombre,
           loteNumero: r.lote_numero || datosObj.loteNumero,
-          precioTotal: Number(r.precio_total) || Number(datosObj.precioTotal),
-          enganche: Number(r.enganche) || Number(datosObj.enganche),
+          precioTotal: numeroDe(r.precio_total, datosObj.precioTotal, 0),
+          enganche: numeroDe(r.enganche, datosObj.enganche, 0),
           montoFinanciado,
           plazoMeses: plazo,
           tasaInteresAnual: tasaInteres,
-          cuotaMensual: Number(r.cuota_mensual) || Number(datosObj.cuotaMensual),
+          cuotaMensual: numeroDe(r.cuota_mensual, datosObj.cuotaMensual, 0),
           estado: r.estado || datosObj.estado || 'activo',
           amortizacion: (Array.isArray(datosObj.amortizacion) && datosObj.amortizacion.length > 0)
             ? datosObj.amortizacion
@@ -570,9 +698,9 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
         };
       }
 
-      const montoFinanciado = Number(r.monto_financiado) || 16000;
-      const tasaInteres = Number(r.tasa_interes_anual) || 9.5;
-      const plazo = Number(r.plazo_meses) || 36;
+      const montoFinanciado = numeroDe(r.monto_financiado, 16000);
+      const tasaInteres = numeroDe(r.tasa_interes_anual, 9.5);
+      const plazo = numeroDe(r.plazo_meses, 36);
       const fechaInicio = r.fecha_inicio || new Date().toISOString().split('T')[0];
 
       return {
@@ -585,12 +713,12 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
         loteNombre: r.lote_nombre || 'Lote Quinta Celia',
         loteNumero: r.lote_numero || '1',
         medidas: {
-          x1: Number(r.medida_x1) || 20,
-          x2: Number(r.medida_x2) || 20,
-          y1: Number(r.medida_y1) || 25,
-          areaM2: Number(r.area_m2) || 500,
+          x1: numeroDe(r.medida_x1, 20),
+          x2: numeroDe(r.medida_x2, 20),
+          y1: numeroDe(r.medida_y1, 25),
+          areaM2: numeroDe(r.area_m2, 500),
           perimetro: 90,
-          varasCuadradas: Math.round((Number(r.area_m2) || 500) * 1.4308),
+          varasCuadradas: Math.round(numeroDe(r.area_m2, 500) * 1.4308),
           tipoPoligono: 'regular' as const,
           anguloInclinacion: 2
         },
@@ -598,14 +726,14 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
         topografoNombre: 'Ing. Celso R. Valdivia (20+ años exp.)',
         topografoDictamen: r.topografo_dictamen || 'Medidas x1, x2 y y1 validadas.',
         topografoFecha: new Date().toISOString().split('T')[0],
-        precioM2: Number(r.precio_m2) || 45,
-        precioTotal: Number(r.precio_total) || 20000,
-        enganche: Number(r.enganche) || 4000,
+        precioM2: numeroDe(r.precio_m2, 45),
+        precioTotal: numeroDe(r.precio_total, 20000),
+        enganche: numeroDe(r.enganche, 4000),
         enganchePorcentaje: 20,
         montoFinanciado,
         plazoMeses: plazo,
         tasaInteresAnual: tasaInteres,
-        cuotaMensual: Number(r.cuota_mensual) || 500,
+        cuotaMensual: numeroDe(r.cuota_mensual, 500),
         fechaInicio,
         estado: r.estado || 'activo',
         amortizacion: generarTablaAmortizacion(montoFinanciado, tasaInteres, plazo, fechaInicio),
