@@ -7,9 +7,18 @@ import {
   SistemaConfig 
 } from '../types';
 
+/** Vara cuadrada salvadoreña: 1 v² = 0.698896 m² (vara de 0.836 m), o sea 1 m² = 1.430828 v². */
+export const M2_A_VARAS2 = 1.430828;
+
+const redondear2 = (n: number) => Math.round(n * 100) / 100;
+
 /**
  * Calcula las medidas geométricas del terreno basado en x1 (frente), x2 (fondo) y y1 (profundidad)
  * Modelo trapezoidal estándar en lotificación y topografía de terrenos campestres.
+ *
+ * OJO: la fórmula ((x1 + x2) / 2) * y1 solo es exacta si el frente y el fondo son paralelos
+ * y y1 es la distancia en ángulo recto entre ellos (no el largo del lindero lateral).
+ * Para lotes con 4 lados distintos usa calcularAreaPorLadosYDiagonal o calcularAreaPorCoordenadas.
  */
 export function calcularMedidasTerreno(x1: number, x2: number, y1: number): MedidasTerreno {
   const safeX1 = Math.min(10000, Math.max(0.1, Number(x1) || 20));
@@ -25,7 +34,7 @@ export function calcularMedidasTerreno(x1: number, x2: number, y1: number): Medi
   const perimetro = Math.round((safeX1 + safeX2 + (2 * ladoInclinado)) * 100) / 100;
   
   // Conversión habitual en Centroamérica/Latinoamérica: 1 m² = ~1.4308 varas cuadradas (v²)
-  const varasCuadradas = Math.round(areaM2 * 1.430828 * 100) / 100;
+  const varasCuadradas = redondear2(areaM2 * M2_A_VARAS2);
 
   let tipoPoligono: 'regular' | 'trapezoidal' | 'irregular' = 'regular';
   if (Math.abs(safeX1 - safeX2) > 0.05) {
@@ -42,6 +51,63 @@ export function calcularMedidasTerreno(x1: number, x2: number, y1: number): Medi
     tipoPoligono,
     anguloInclinacion: 2.5 // Pendiente suave campestre típica
   };
+}
+
+/** Área de un triángulo por sus 3 lados (fórmula de Herón). Devuelve NaN si los lados no cierran un triángulo. */
+export function areaTrianguloPorLados(a: number, b: number, c: number): number {
+  const s = (a + b + c) / 2;
+  const producto = s * (s - a) * (s - b) * (s - c);
+  if (!(a > 0 && b > 0 && c > 0) || producto < -1e-9) return NaN;
+  return Math.sqrt(Math.max(0, producto));
+}
+
+/**
+ * Forma fácil con cinta métrica, para cualquier lote de 4 lados (aunque ningún lado sea paralelo):
+ * se miden los 4 linderos en orden (frente, lado derecho, fondo, lado izquierdo) y UNA diagonal,
+ * la que va de la esquina frente-izquierda a la esquina fondo-derecha.
+ * La diagonal parte el lote en dos triángulos y se suma el área de cada uno (Herón).
+ *
+ *   frente: esquina A→B, ladoDerecho: B→C, fondo: C→D, ladoIzquierdo: D→A, diagonal: A→C
+ */
+export function calcularAreaPorLadosYDiagonal(
+  frente: number,
+  ladoDerecho: number,
+  fondo: number,
+  ladoIzquierdo: number,
+  diagonal: number
+): { areaM2: number; varasCuadradas: number; perimetro: number } | null {
+  const t1 = areaTrianguloPorLados(frente, ladoDerecho, diagonal);
+  const t2 = areaTrianguloPorLados(fondo, ladoIzquierdo, diagonal);
+  if (Number.isNaN(t1) || Number.isNaN(t2)) return null; // medidas que no cierran: revisar en el terreno
+  const areaM2 = redondear2(t1 + t2);
+  return {
+    areaM2,
+    varasCuadradas: redondear2(areaM2 * M2_A_VARAS2),
+    perimetro: redondear2(frente + ladoDerecho + fondo + ladoIzquierdo),
+  };
+}
+
+/**
+ * Área de un lote de cualquier forma a partir de las coordenadas de sus esquinas (fórmula de Gauss / "cordones de zapato").
+ * Los puntos van en orden alrededor del lote, en metros (por ejemplo, los del plano del topógrafo).
+ */
+export function calcularAreaPorCoordenadas(puntos: Array<{ x: number; y: number }>): {
+  areaM2: number;
+  varasCuadradas: number;
+  perimetro: number;
+} | null {
+  if (!Array.isArray(puntos) || puntos.length < 3) return null;
+  let doble = 0;
+  let perimetro = 0;
+  for (let i = 0; i < puntos.length; i++) {
+    const p = puntos[i];
+    const q = puntos[(i + 1) % puntos.length];
+    if (![p.x, p.y].every(Number.isFinite)) return null;
+    doble += p.x * q.y - q.x * p.y;
+    perimetro += Math.hypot(q.x - p.x, q.y - p.y);
+  }
+  const areaM2 = redondear2(Math.abs(doble) / 2);
+  return { areaM2, varasCuadradas: redondear2(areaM2 * M2_A_VARAS2), perimetro: redondear2(perimetro) };
 }
 
 /**

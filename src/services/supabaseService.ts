@@ -1,5 +1,5 @@
-import { ClienteComprador, PagoRealizado, SupabaseSettings } from '../types';
-import { generarTablaAmortizacion } from '../utils/calculos';
+import { ClienteComprador, MedidasTerreno, PagoRealizado, SupabaseSettings } from '../types';
+import { generarTablaAmortizacion, calcularMedidasTerreno, M2_A_VARAS2 } from '../utils/calculos';
 
 const STORAGE_KEY_SETTINGS = 'quinta_celia_supabase_config_v1';
 const STORAGE_KEY_CLIENTES = 'quinta_celia_clientes_v1';
@@ -18,6 +18,22 @@ export const defaultSupabaseSettings: SupabaseSettings = {
  * Convierte el primer valor numérico válido. Conserva el 0 (una tasa de 0% sigue siendo 0%),
  * a diferencia de `Number(x) || respaldo`, que convertía 0 en el valor de respaldo.
  */
+/**
+ * Medidas de un lote leídas de Supabase. Antes el perímetro salía siempre 90 m, el lote siempre "regular"
+ * y las varas² redondeadas a entero; ahora se recalculan con las medidas guardadas.
+ * Se respeta el área guardada (area_m2) por si fue corregida a mano.
+ */
+export function medidasDesdeFila(r: any): MedidasTerreno {
+  const base = calcularMedidasTerreno(
+    numeroDe(r?.medida_x1, 20),
+    numeroDe(r?.medida_x2, 20),
+    numeroDe(r?.medida_y1, 25)
+  );
+  const guardada = numeroDe(r?.area_m2);
+  const areaM2 = guardada > 0 ? guardada : base.areaM2;
+  return { ...base, areaM2, varasCuadradas: Math.round(areaM2 * M2_A_VARAS2 * 100) / 100 };
+}
+
 export function numeroDe(...valores: unknown[]): number {
   for (const v of valores) {
     if (v === null || v === undefined || v === '') continue;
@@ -599,16 +615,7 @@ export async function cargarClientesDesdeSupabase(config: SupabaseSettings): Pro
         cedula: r.cedula || '',
         loteNombre: r.lote_nombre || 'Lote Quinta Celia',
         loteNumero: r.lote_numero || '1',
-        medidas: {
-          x1: numeroDe(r.medida_x1, 20),
-          x2: numeroDe(r.medida_x2, 20),
-          y1: numeroDe(r.medida_y1, 25),
-          areaM2: numeroDe(r.area_m2, 500),
-          perimetro: 90,
-          varasCuadradas: Math.round(numeroDe(r.area_m2, 500) * 1.4308),
-          tipoPoligono: 'regular' as const,
-          anguloInclinacion: 2
-        },
+        medidas: medidasDesdeFila(r),
         topografoValidado: r.topografo_validado ?? true,
         topografoNombre: 'Ing. Celso R. Valdivia (20+ años exp.)',
         topografoDictamen: r.topografo_dictamen || 'Medidas x1, x2 y y1 validadas.',
@@ -712,16 +719,7 @@ export async function buscarClientesEnSupabase(termino: string, config: Supabase
         cedula: r.cedula || '',
         loteNombre: r.lote_nombre || 'Lote Quinta Celia',
         loteNumero: r.lote_numero || '1',
-        medidas: {
-          x1: numeroDe(r.medida_x1, 20),
-          x2: numeroDe(r.medida_x2, 20),
-          y1: numeroDe(r.medida_y1, 25),
-          areaM2: numeroDe(r.area_m2, 500),
-          perimetro: 90,
-          varasCuadradas: Math.round(numeroDe(r.area_m2, 500) * 1.4308),
-          tipoPoligono: 'regular' as const,
-          anguloInclinacion: 2
-        },
+        medidas: medidasDesdeFila(r),
         topografoValidado: r.topografo_validado ?? true,
         topografoNombre: 'Ing. Celso R. Valdivia (20+ años exp.)',
         topografoDictamen: r.topografo_dictamen || 'Medidas x1, x2 y y1 validadas.',
