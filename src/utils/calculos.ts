@@ -68,6 +68,11 @@ export function areaTrianguloPorLados(a: number, b: number, c: number): number {
  * La diagonal parte el lote en dos triángulos y se suma el área de cada uno (Herón).
  *
  *   frente: esquina A→B, ladoDerecho: B→C, fondo: C→D, ladoIzquierdo: D→A, diagonal: A→C
+ *
+ * IMPORTANTE: la diagonal tiene que pasar por DENTRO del lote. Con 5 medidas no se puede saber si
+ * pasa por fuera, y en ese caso el área sale de más. Si el lote tiene una esquina "hundida" (cóncavo),
+ * mide la otra diagonal (B→D) y pasa los lados empezando en B: (B→C, C→D, D→A, A→B, B→D).
+ * Para lotes de formas raras es más seguro calcularAreaPorCoordenadas.
  */
 export function calcularAreaPorLadosYDiagonal(
   frente: number,

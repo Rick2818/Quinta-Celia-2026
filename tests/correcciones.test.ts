@@ -165,6 +165,13 @@ prueba('4 lados + diagonal en lote irregular coincide con coordenadas', () => {
   igual(porCoord?.areaM2, 777.5);
   igual(porLados?.areaM2, porCoord?.areaM2);
 });
+prueba('lote cóncavo: con la diagonal interior coincide con coordenadas', () => {
+  // A(0,0) B(1,1) C(4,0) D(0,4): la diagonal A→C pasa por fuera; la interior es B→D
+  const pts = [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 4, y: 0 }, { x: 0, y: 4 }];
+  const d = (i: number, j: number) => Math.hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+  igual(calcularAreaPorCoordenadas(pts)?.areaM2, 6);
+  igual(calcularAreaPorLadosYDiagonal(d(1, 2), d(2, 3), d(3, 0), d(0, 1), d(1, 3))?.areaM2, 6);
+});
 prueba('medidas que no cierran un triángulo se rechazan', () => {
   igual(calcularAreaPorLadosYDiagonal(10, 10, 10, 10, 25), null);
 });
